@@ -93,7 +93,8 @@
     background:#c40000; color:#fff; font-size:1.25em; font-weight:900; line-height:1;
     border:2px solid #ffd7d7; box-shadow:0 0 10px #c40000aa; }
   .pname.turn .dealer-badge, .pname.offline .dealer-badge { background:#c40000; color:#fff; }
-  .pname .pname-text { overflow:hidden; text-overflow:ellipsis; }
+  .pname .pname-text { overflow:visible; white-space:nowrap; }
+  .pname > span:last-child { flex:none; }
   .score { font-size:clamp(11px,2vmin,15px); font-weight:700; text-shadow:0 1px 3px #000; text-align:center; }
   .backs { display:flex; gap:1px; justify-content:center; }
   .backs.vert { flex-direction:column; align-items:center; }
@@ -114,10 +115,14 @@
   .seatbox { display:flex; flex-direction:column; align-items:center; gap:3px; }
 
   /* 四邊座位區 */
-  #seatTop { top:8px; left:50%; transform:translateX(-50%); max-width:40vw; }
-  #seatLeft .pname{max-width:14vw} #seatRight .pname{max-width:14vw}
-  #seatLeft { left:7%; top:52%; transform:translate(-50%,-50%); max-width:15vw; z-index:5; }
-  #seatRight { right:7%; top:42%; transform:translate(50%,-50%); max-width:15vw; z-index:5; }
+  #seatTop { top:calc(var(--sat) + 8px); left:50%; transform:translateX(-50%); max-width:min(46vw,520px); }
+  /* 左右名牌貼安全區內側錨定並加寬，完整顯示莊徽章＋名字＋分數，不截斷、不貼邊 */
+  #seatLeft .pname, #seatRight .pname { max-width:min(26vw,360px); overflow:visible; }
+  #seatLeft { left:calc(var(--sal) + 10px); top:52%; transform:translateY(-50%);
+    max-width:min(26vw,360px); z-index:5; align-items:flex-start; }
+  #seatRight { right:calc(var(--sar) + 10px); top:42%; transform:translateY(-50%);
+    max-width:min(26vw,360px); z-index:5; align-items:flex-end; }
+  #seatLeft .backs, #seatRight .backs { align-self:center; }
   #seatBottom { left:50%; bottom:calc(var(--handH) + 2.4vmin); transform:translateX(-50%);
     flex-direction:row; align-items:center; gap:10px; z-index:9; }
   #seatBottom .pname { background:#000000b8; }
@@ -127,22 +132,23 @@
      不旋轉，邊界可預測；每區寬度容 3 組/列，5 組最多 2 列＋花牌 1 列。 */
   .meldbox { position:absolute; z-index:4; display:flex; flex-direction:column; gap:4px;
     width:min(500px,46vmin,27vw); pointer-events:none; }
-  .meldbox .melds { justify-content:flex-start; }
+  .meldbox .melds { justify-content:flex-start; max-width:100%; flex-wrap:wrap; }
+  .meldbox .flowers { max-width:100%; }
   .meldbox .flowers { justify-content:flex-start; flex-wrap:wrap; }
   /* 自己（面朝北）：左手邊 = 畫面左邊，左下角、手牌上方 */
-  #myMelds { left:8px; bottom:calc(var(--handH) + 6px); z-index:6; align-items:flex-start; }
+  #myMelds { left:calc(var(--sal) + 10px); max-width:calc(27vw - var(--sal)); bottom:calc(var(--handH) + 6px); z-index:6; align-items:flex-start; }
   #myFlowers { display:none; }
   /* 對家：他的最左手邊 = 畫面右上，但往中央靠（名牌右側、工具列之下），
      單列排開看得清楚，不再擠在右上角小小一團 */
-  #meldTop { top:7dvh; left:calc(50% + 25vmin); width:min(900px,84vmin,calc(50vw - 25vmin - 10px)); align-items:flex-start; }
-  #meldTop .melds, #meldTop .flowers { justify-content:flex-start; flex-wrap:nowrap; }
+  #meldTop { top:calc(var(--sat) + 7dvh); left:calc(50% + 25vmin); width:min(900px,84vmin,calc(50vw - 25vmin - var(--sar) - 12px)); align-items:flex-start; }
+  #meldTop .melds, #meldTop .flowers { justify-content:flex-start; flex-wrap:wrap; }
   /* 上家（左家，面朝東）：他的左手邊 = 畫面上方，放在左上保留區
      （房間碼之下、上家名牌/牌背之上），窄區每列 2 組避免碰到棄牌池 */
-  #meldLeft { left:8px; top:52px; width:min(360px,34vmin,22vw); align-items:flex-start; }
+  #meldLeft { left:calc(var(--sal) + 10px); top:calc(var(--sat) + 52px); width:min(360px,34vmin,calc(22vw - var(--sal))); align-items:flex-start; }
   /* 下家（右家，面朝西）：他的左手邊 = 畫面下方，放在右下保留區
      （自己手牌上方、下家名牌/牌背之下），窄區每列 2 組避免碰到棄牌池 */
-  #meldRight { right:8px; bottom:calc(var(--handH) + 6px);
-    width:min(360px,34vmin,22vw); align-items:flex-end; }
+  #meldRight { right:calc(var(--sar) + 10px); bottom:calc(var(--handH) + 6px);
+    width:min(360px,34vmin,calc(22vw - var(--sar))); max-width:calc(100dvw - var(--sal) - var(--sar) - 20px); align-items:flex-end; }
   #meldRight .melds, #meldRight .flowers { justify-content:flex-end; }
   /* 四家副露都放大看得清楚；對家/右家距離遠再大一級 */
   #meldTop .tile.meld-tile, #meldRight .tile.meld-tile { width:5.3vmin; height:7.6vmin; }
@@ -1677,12 +1683,22 @@ function canDiscard(){
   const g=view&&view.game;
   return view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat;
 }
+// 宣告面板顯示是誰打的：相對位置（上家/對家/下家）+ 名字，取自 lastDiscard.from
+function claimFromLabel(tile){
+  const g=view.game, from=g.lastDiscard?g.lastDiscard.from:null;
+  const p=(from!==null&&from!==undefined)?view.players[from]:null;
+  if(!p) return g.claimKongRob?'有人補槓，可搶槓':'有人打'+(TILE_NAMES[tile]||'');
+  const rel=['自己','下家','對家','上家'][(from-mySeat+4)%4];
+  return g.claimKongRob
+    ? `${rel} ${escapeHtml(p.name)} 補槓 ${TILE_NAMES[tile]||''}，可搶槓`
+    : `${rel} ${escapeHtml(p.name)} 打出 ${TILE_NAMES[tile]||''}`;
+}
 function renderActions(){
   const g=view.game, box=$('actions');
   let h='';
   if(view.phase==='playing' && g.myClaims){
     const c=g.myClaims;
-    h+=`<span class="claim-label">${g.claimKongRob?'有人補槓，可搶槓':'有人打'}</span>`+tileEl(c.tile,'claim-tile');
+    h+=`<span class="claim-label">${claimFromLabel(c.tile)}</span>`+tileEl(c.tile,'claim-tile');
     if(g.timer&&g.timer.kind==='claims') h+=`<span class="timer-count">${timerRemaining()} 秒</span>`;
     if((g.myPongPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰這張</span>`;
     if((g.myWinPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
@@ -1696,6 +1712,7 @@ function renderActions(){
     }
     h+=`<button class="pass" onclick="claim('pass')">過</button>`;
   } else if(view.phase==='playing' && g.turnPhase==='claims' && g.lastDiscard && ((!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) || (g.myWinPassLocks||[]).includes(g.lastDiscard.tile))){
+    h+=`<span class="claim-label">${claimFromLabel(g.lastDiscard.tile)}</span>`;
     if(!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰</span>`;
     if((g.myWinPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
     h+=tileEl(g.lastDiscard.tile,'claim-tile');
