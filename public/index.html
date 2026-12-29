@@ -6,12 +6,12 @@
 <title>台灣16張麻將</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b3d2e;
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#06231a;
     font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif; color:#fff; }
-  #app { height:100dvh; width:100vw; position:relative;
-    background:radial-gradient(ellipse at center,#147a57 0%,#0d5c40 55%,#083d2a 100%); }
+  #app { height:100dvh; width:100vw; position:relative; overflow:hidden;
+    background:radial-gradient(ellipse at 50% 42%,#1a8a63 0%,#0e6647 48%,#073d2a 78%,#04241a 100%); }
   .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; gap:14px; padding:16px; overflow:auto; }
+    justify-content:center; gap:14px; padding:16px; overflow:auto; z-index:5; }
   h1 { margin:0; font-size:clamp(26px,6vmin,44px); letter-spacing:2px; text-shadow:0 2px 6px #0008; }
   .card { background:#ffffff14; border:1px solid #ffffff33; border-radius:16px; padding:18px;
     width:min(480px,94vw); display:flex; flex-direction:column; gap:12px; backdrop-filter:blur(4px); }
@@ -24,77 +24,112 @@
     cursor:pointer; background:#f5b301; color:#3a2a00; box-shadow:0 3px 8px #0006; }
   button:active { transform:translateY(1px); }
   button.secondary { background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
-  button:disabled { opacity:.45; cursor:default; }
   .err { color:#ffb3b3; min-height:20px; text-align:center; }
   .hint { font-size:13px; opacity:.75; text-align:center; line-height:1.5; }
 
-  /* ===== 牌桌 ===== */
-  #table { position:absolute; inset:0; display:none;
-    grid-template-rows: 21% 1fr 30%;
-    grid-template-columns: 17% 1fr 17%;
-    grid-template-areas: "tl top tr" "left center right" "bl bottom br"; }
-  .seat { display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
-    gap:3px; padding:4px; min-height:0; min-width:0; }
-  #seatTop { grid-area:top; } #seatLeft { grid-area:left; justify-content:center; }
-  #seatRight { grid-area:right; justify-content:center; }
-  #seatBottom { grid-area:bottom; justify-content:flex-end; padding-bottom:6px; }
-  .pname { font-size:clamp(11px,2.2vmin,16px); font-weight:700; background:#00000055;
-    padding:2px 10px; border-radius:99px; white-space:nowrap; }
-  .pname.turn { background:#f5b301; color:#3a2a00; }
-  .pname .dealer { color:#ff5a5a; }
-  .pname.turn .dealer { color:#c40000; }
-  .score { font-size:clamp(10px,2vmin,14px); opacity:.9; }
-  .backs { display:flex; gap:1px; justify-content:center; flex-wrap:nowrap; }
-  .back { width:clamp(7px,1.6vmin,13px); height:clamp(11px,2.4vmin,19px); border-radius:2px;
-    background:linear-gradient(160deg,#3f7fd9,#1d4f9e); border:1px solid #dfe9f7;
-    box-shadow:inset 0 0 0 1px #ffffff55; }
-  .pool { display:flex; flex-wrap:wrap; gap:2px; justify-content:center; align-content:flex-start;
-    max-width:100%; }
-  #seatLeft .pool, #seatRight .pool { max-width:92%; }
-  .melds { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
+  /* ===== 透視牌桌 ===== */
+  #table { position:absolute; inset:0; display:none; }
+  .felt { position:absolute; inset:1.2% 1%; border-radius:26px;
+    background:
+      radial-gradient(ellipse at 50% 38%, #22a173 0%, #12805c 42%, #0a5c40 72%, #063f2c 100%);
+    box-shadow: inset 0 0 0 6px #5a3a1e, inset 0 0 0 10px #8a5a2e, inset 0 0 90px #000a, 0 10px 40px #000c;
+    transform: perspective(900px) rotateX(7deg); transform-origin:50% 60%; }
+  .felt::after { content:""; position:absolute; inset:9% 13%; border:2px solid #ffffff22; border-radius:18px; }
+
+  .layer { position:absolute; z-index:3; }
+  .pname { font-size:clamp(12px,2.3vmin,18px); font-weight:800; background:#00000070;
+    padding:3px 12px; border-radius:99px; white-space:nowrap; border:1px solid #ffffff33;
+    box-shadow:0 2px 6px #0008; text-align:center; }
+  .pname.turn { background:#f5b301; color:#3a2a00; box-shadow:0 0 18px #f5b301aa; }
+  .pname .dealer { color:#ff6b6b; } .pname.turn .dealer { color:#c40000; }
+  .score { font-size:clamp(11px,2vmin,15px); font-weight:700; text-shadow:0 1px 3px #000; text-align:center; }
+  .backs { display:flex; gap:1px; justify-content:center; }
+  .backs.vert { flex-direction:column; align-items:center; }
+  .back { width:clamp(9px,1.9vmin,17px); height:clamp(14px,2.9vmin,26px); border-radius:3px;
+    background:linear-gradient(160deg,#5b9bf0,#2456a8 60%,#173d7d); border:1px solid #dfe9f7;
+    box-shadow:inset 0 0 0 1px #ffffff55, 0 2px 3px #0007; flex:none; }
+  .backs.vert .back { width:clamp(14px,2.9vmin,26px); height:clamp(9px,1.9vmin,17px); }
+  .melds { display:flex; gap:7px; justify-content:center; flex-wrap:wrap; }
   .meld { display:flex; gap:1px; }
   .flowers { display:flex; gap:1px; justify-content:center; }
+  .seatbox { display:flex; flex-direction:column; align-items:center; gap:3px; }
+
+  /* 四邊座位區 */
+  #seatTop { top:1.5%; left:50%; transform:translateX(-50%); }
+  #seatLeft { left:1.2%; top:44%; transform:translateY(-50%); }
+  #seatRight { right:1.2%; top:44%; transform:translateY(-50%); }
+  #seatBottom { left:50%; bottom:calc(var(--handH) + 1.2dvh); transform:translateX(-50%);
+    flex-direction:row; align-items:center; gap:10px; z-index:6; }
+  #myMelds { position:absolute; right:1.2%; bottom:calc(var(--handH) + 1dvh); z-index:6;
+    display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+  #myFlowers { position:absolute; left:1.2%; bottom:calc(var(--handH) + 1dvh); z-index:6; }
+
+  /* 牌牆：四邊連續藍色立牌 */
+  .wall { position:absolute; z-index:2; display:flex; gap:1px; pointer-events:none; }
+  .wall-tile { flex:none; border-radius:3px; border:1px solid #cfe0f5;
+    background:linear-gradient(180deg,#7db2f5 0%,#3f7fd9 35%,#1d4f9e 100%);
+    box-shadow:inset 0 3px 0 #ffffff88, inset 0 -4px 0 #0d2f63, 0 3px 5px #0009; }
+  #wallTop { top:13.5%; left:50%; transform:translateX(-50%); }
+  #wallTop .wall-tile { width:2.15vmin; height:3.6vmin; }
+  #wallBottom { bottom:calc(var(--handH) + 8.5dvh); left:50%; transform:translateX(-50%); }
+  #wallBottom .wall-tile { width:2.15vmin; height:3.6vmin; }
+  #wallLeft { left:11.5%; top:44%; transform:translateY(-50%); flex-direction:column; }
+  #wallRight { right:11.5%; top:44%; transform:translateY(-50%); flex-direction:column; }
+  #wallLeft .wall-tile, #wallRight .wall-tile { width:3.6vmin; height:2.15vmin;
+    background:linear-gradient(90deg,#7db2f5 0%,#3f7fd9 35%,#1d4f9e 100%); }
+  .wall-gap { flex:none; }
+
+  /* 棄牌池：牆內、各家面前、朝向該玩家 */
+  .pool { position:absolute; z-index:4; display:grid; grid-template-columns:repeat(6,auto);
+    gap:2px; justify-content:center; align-content:start; pointer-events:none; }
+  #poolBottom { bottom:calc(var(--handH) + 12.5dvh); left:50%; transform:translateX(-50%); }
+  #poolTop { top:17.5%; left:50%; transform:translateX(-50%) rotate(180deg); }
+  #poolLeft { left:16%; top:44%; transform:translate(-50%,-50%) rotate(90deg); }
+  #poolRight { right:16%; top:44%; transform:translate(50%,-50%) rotate(-90deg); }
 
   /* 牌面 */
-  .tile { background:linear-gradient(180deg,#fffdf4,#f2ecd8); border-radius:12%;
-    border:1px solid #b9b09a; box-shadow:0 2px 3px #0007, inset 0 -3px 0 #d8d0b8;
+  .tile { background:linear-gradient(180deg,#fffdf4,#f0e9d2); border-radius:11%;
+    border:1px solid #b9b09a; box-shadow:0 3px 4px #0008, inset 0 -4px 0 #d3c9ab;
     display:flex; align-items:center; justify-content:center; flex:none; }
-  .tile svg { width:92%; height:92%; display:block; }
-  .tile.pool-tile { width:clamp(20px,4.6vmin,36px); height:clamp(28px,6.4vmin,50px); }
-  .tile.meld-tile { width:clamp(18px,4vmin,32px); height:clamp(25px,5.6vmin,45px); }
-  .tile.flower-tile { width:clamp(15px,3.2vmin,26px); height:clamp(21px,4.5vmin,36px); }
-  .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; }
-  #myHand { display:flex; gap:3px; justify-content:center; align-items:flex-end; width:100%;
-    padding:0 4px; }
-  .tile.hand-tile { width:min(5.4vw, 7.2vmin, 58px); height:min(7.6vw, 10vmin, 82px);
-    cursor:pointer; transition:transform .08s; }
-  .tile.hand-tile.selected { transform:translateY(-14px); outline:3px solid #ffcf3f; }
-  .tile.hand-tile.drawn { margin-left:14px; }
-  #myInfo { display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; }
+  .tile svg { width:94%; height:94%; display:block; }
+  .tile.pool-tile { width:4.3vmin; height:6.1vmin; }
+  .tile.meld-tile { width:3.6vmin; height:5.1vmin; }
+  .tile.flower-tile { width:3vmin; height:4.3vmin; }
+  .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; box-shadow:0 0 14px #ffcf3f; }
 
-  /* 中央 */
-  #center { grid-area:center; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; gap:6px; min-height:0; }
-  #wall { display:flex; gap:1px; justify-content:center; max-width:96%; flex-wrap:wrap; }
-  #centerInfo { background:#00000055; border-radius:12px; padding:6px 16px; text-align:center;
-    font-size:clamp(12px,2.4vmin,18px); line-height:1.45; }
-  #log { font-size:clamp(10px,1.9vmin,13px); opacity:.8; text-align:center; max-width:94%;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* 自己手牌：盡量大、滿寬 */
+  :root { --handW: min(calc((100vw - 30px) / 17.7), 15.2dvh); --handH: calc(var(--handW) * 1.45); }
+  #myHand { position:absolute; left:50%; bottom:.8dvh; transform:translateX(-50%); z-index:7;
+    display:flex; gap:2px; justify-content:center; align-items:flex-end; width:100vw; padding:0 6px; }
+  .tile.hand-tile { width:var(--handW); height:var(--handH); cursor:pointer;
+    transition:transform .08s; border-radius:9%; }
+  .tile.hand-tile.selected { transform:translateY(-16px); outline:3px solid #ffcf3f; }
+  .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .45); }
 
-  /* 工具列與動作 */
+  /* 中央資訊 */
+  #center { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); z-index:5;
+    display:flex; flex-direction:column; align-items:center; gap:4px; pointer-events:none; }
+  #centerInfo { background:#00000066; border:1px solid #ffffff33; border-radius:14px;
+    padding:7px 20px; text-align:center; font-size:clamp(13px,2.6vmin,20px); line-height:1.45;
+    box-shadow:0 4px 14px #0008; }
+  #turnArrow { font-size:clamp(18px,3.6vmin,30px); color:#ffcf3f; text-shadow:0 2px 6px #000;
+    transition:transform .25s; line-height:1; }
+  #log { font-size:clamp(11px,2vmin,15px); opacity:.9; text-align:center; max-width:60vw;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 3px #000; }
+
   #toolbar { position:absolute; top:6px; right:6px; display:flex; gap:6px; z-index:30; }
-  #toolbar button { padding:7px 11px; font-size:13px; border-radius:9px; }
+  #toolbar button { padding:8px 12px; font-size:14px; border-radius:9px; }
   #leaveBtn { background:#d92b2b; color:#fff; }
-  #roomCodeBox { position:absolute; top:6px; left:6px; z-index:30; background:#00000066;
-    padding:6px 12px; border-radius:10px; font-size:14px; }
+  #roomCodeBox { position:absolute; top:6px; left:6px; z-index:30; background:#00000077;
+    padding:7px 13px; border-radius:10px; font-size:15px; }
   #roomCodeBox b { letter-spacing:2px; color:#ffcf3f; }
-  #actions { position:absolute; right:10px; bottom:31%; display:flex; flex-direction:column;
-    gap:8px; z-index:25; }
-  #actions button { min-width:86px; font-size:19px; padding:12px 16px; border-radius:50px; }
+  #actions { position:absolute; right:10px; bottom:calc(var(--handH) + 9dvh); display:flex;
+    flex-direction:column; gap:8px; z-index:25; }
+  #actions button { min-width:92px; font-size:20px; padding:13px 18px; border-radius:50px; }
   #actions .win { background:#e62e2e; color:#fff; }
-  #actions .pass { background:#ffffffcc; color:#333; }
-  #discardBtn { position:absolute; right:10px; bottom:24%; z-index:25; display:none;
-    font-size:19px; padding:12px 22px; border-radius:50px; }
+  #actions .pass { background:#ffffffdd; color:#333; }
+  #discardBtn { position:absolute; right:10px; bottom:calc(var(--handH) + 2dvh); z-index:25;
+    display:none; font-size:20px; padding:13px 24px; border-radius:50px; }
 
   .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
     align-items:center; justify-content:center; padding:14px; }
@@ -103,8 +138,10 @@
   .tai-tag { background:#ffffff22; border-radius:8px; padding:2px 8px; margin:2px;
     display:inline-block; font-size:14px; }
   @media (orientation:portrait) {
-    #table { grid-template-rows:19% 1fr 34%; grid-template-columns:20% 1fr 20%; }
-    .tile.hand-tile { width:min(5.2vw,58px); height:min(7.4vw,82px); }
+    :root { --handW: min(calc((100vw - 24px) / 17.7), 11dvh); }
+    #wallLeft { left:15%; } #wallRight { right:15%; }
+    #poolLeft { left:21%; } #poolRight { right:21%; }
+    .tile.pool-tile { width:3.6vmin; height:5.1vmin; }
   }
 </style>
 </head>
@@ -146,15 +183,27 @@
 
   <!-- 牌桌 -->
   <div id="table">
-    <div class="seat" id="seatTop"></div>
-    <div class="seat" id="seatLeft"></div>
+    <div class="felt"></div>
+    <div class="wall" id="wallTop"></div>
+    <div class="wall" id="wallLeft"></div>
+    <div class="wall" id="wallRight"></div>
+    <div class="wall" id="wallBottom"></div>
+    <div class="pool" id="poolTop"></div>
+    <div class="pool" id="poolLeft"></div>
+    <div class="pool" id="poolRight"></div>
+    <div class="pool" id="poolBottom"></div>
+    <div class="layer seatbox" id="seatTop"></div>
+    <div class="layer seatbox" id="seatLeft"></div>
+    <div class="layer seatbox" id="seatRight"></div>
     <div id="center">
-      <div id="wall"></div>
+      <div id="turnArrow">▼</div>
       <div id="centerInfo"></div>
       <div id="log"></div>
     </div>
-    <div class="seat" id="seatRight"></div>
-    <div class="seat" id="seatBottom"></div>
+    <div id="myFlowers"></div>
+    <div id="myMelds"></div>
+    <div class="layer seatbox" id="seatBottom"></div>
+    <div id="myHand"></div>
   </div>
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
   <div id="toolbar" style="display:none">
@@ -271,7 +320,7 @@ function enterRoom(data){
   localStorage.setItem('mj_code',code);
   localStorage.setItem('mj_token',token);
   $('home').style.display='none';
-  $('table').style.display='grid';
+  $('table').style.display='block';
   $('roomCodeBox').style.display='block';
   $('toolbar').style.display='flex';
   $('roomCodeText').textContent=code;
@@ -313,28 +362,53 @@ $('leaveBtn').onclick=async()=>{
 };
 
 /* ===== 渲染 ===== */
-function seatHTML(seat){
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function nameplateHTML(seat){
   const g=view.game, p=view.players[seat];
   if(!p) return '<div class="pname">等待加入…</div>';
   const wind=WINDS[(seat-g.dealer+4)%4];
   const isTurn=g.current===seat && view.phase==='playing';
-  let h=`<div class="pname${isTurn?' turn':''}">${wind} ${escapeHtml(p.name)}${p.bot?' 🤖':''}`+
-    (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+`</div>`;
-  h+=`<div class="score">${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`;
-  if(seat!==mySeat){
-    h+='<div class="backs">'+'<div class="back"></div>'.repeat(Math.min(g.handCounts[seat],17))+'</div>';
-  }
+  return `<div class="pname${isTurn?' turn':''}">${wind} ${escapeHtml(p.name)}${p.bot?' 🤖':''}`+
+    (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
+    `　${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`;
+}
+function backsHTML(seat, vert){
+  const g=view.game;
+  if(seat===mySeat || !view.players[seat]) return '';
+  return `<div class="backs${vert?' vert':''}">`+'<div class="back"></div>'.repeat(Math.min(g.handCounts[seat],17))+'</div>';
+}
+function meldFlowerHTML(seat){
+  const g=view.game; let h='';
   if(g.flowers[seat].length)
     h+='<div class="flowers">'+g.flowers[seat].map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
   if(g.melds[seat].length)
     h+='<div class="melds">'+g.melds[seat].map(m=>
       '<div class="meld">'+m.tiles.map(t=>tileEl(t,'meld-tile')).join('')+'</div>').join('')+'</div>';
-  const last=g.lastDiscard;
-  h+='<div class="pool">'+g.discards[seat].map((t,i)=>
-    tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('')+'</div>';
   return h;
 }
-function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function poolHTML(seat){
+  const g=view.game, last=g.lastDiscard;
+  return g.discards[seat].map((t,i)=>
+    tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('');
+}
+function wallHTML(units, gapAt){
+  let h='';
+  for(let i=0;i<units;i++){
+    if(i===gapAt) h+='<div class="wall-gap" style="width:4.5vmin;height:4.5vmin"></div>';
+    h+='<div class="wall-tile"></div>';
+  }
+  return h;
+}
+function renderWalls(wallCount){
+  // 兩張疊一墩，依剩餘張數分配四邊，底邊留開門缺口
+  const units=Math.max(0,Math.ceil(wallCount/2));
+  const per=Math.floor(units/4), rem=units-per*4;
+  const counts=[per+(rem>0?1:0),per+(rem>1?1:0),per+(rem>2?1:0),per]; // 下右上左(取牌順序)
+  $('wallBottom').innerHTML=wallHTML(counts[0], Math.floor(counts[0]/3));
+  $('wallRight').innerHTML=wallHTML(counts[1], -1);
+  $('wallTop').innerHTML=wallHTML(counts[2], -1);
+  $('wallLeft').innerHTML=wallHTML(counts[3], -1);
+}
 
 function render(){
   if(!view) return;
@@ -343,11 +417,21 @@ function render(){
   $('overlay').style.display = (view.phase==='handEnd'||view.phase==='gameEnd') ? 'flex':'none';
   if(view.phase==='handEnd'||view.phase==='gameEnd') renderResult();
   const right=(mySeat+1)%4, top=(mySeat+2)%4, left=(mySeat+3)%4;
-  $('seatTop').innerHTML=seatHTML(top);
-  $('seatLeft').innerHTML=seatHTML(left);
-  $('seatRight').innerHTML=seatHTML(right);
-  // 自己
-  let bottom=seatHTML(mySeat);
+  $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false)+meldFlowerHTML(top);
+  $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true)+meldFlowerHTML(left);
+  $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,true)+meldFlowerHTML(right);
+  $('seatBottom').innerHTML=nameplateHTML(mySeat);
+  $('myFlowers').innerHTML=g.flowers[mySeat].length?
+    '<div class="flowers">'+g.flowers[mySeat].map(t=>tileEl(t,'flower-tile')).join('')+'</div>':'';
+  $('myMelds').innerHTML=g.melds[mySeat].length?
+    '<div class="melds">'+g.melds[mySeat].map(m=>
+      '<div class="meld">'+m.tiles.map(t=>tileEl(t,'meld-tile')).join('')+'</div>').join('')+'</div>':'';
+  $('poolTop').innerHTML=poolHTML(top);
+  $('poolLeft').innerHTML=poolHTML(left);
+  $('poolRight').innerHTML=poolHTML(right);
+  $('poolBottom').innerHTML=poolHTML(mySeat);
+  renderWalls(g.wallCount);
+  // 自己手牌：摸入牌靠右分開，其餘排序
   const hand=g.myHand.slice();
   let drawn=null;
   if(g.drawnTile!==null && g.current===mySeat){
@@ -355,10 +439,9 @@ function render(){
     if(idx>=0){ drawn=hand.splice(idx,1)[0]; }
   }
   hand.sort((a,b)=>a-b);
-  bottom+='<div id="myHand">'+hand.map(t=>
+  $('myHand').innerHTML=hand.map(t=>
     tileEl(t,'hand-tile',selectedTile===t?' selected':'')).join('')+
-    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(selectedTile===drawn?' selected':'')):'')+'</div>';
-  $('seatBottom').innerHTML=bottom;
+    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(selectedTile===drawn?' selected':'')):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     el.onclick=()=>{
       const t=Number(el.dataset.tile);
@@ -367,7 +450,9 @@ function render(){
     };
   });
   // 中央
-  $('wall').innerHTML='<div class="back"></div>'.repeat(Math.min(g.wallCount,36));
+  const rel=(g.current-mySeat+4)%4;
+  $('turnArrow').style.transform='rotate('+[180,90,0,270][rel]+'deg)';
+  $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
   $('centerInfo').innerHTML=
     `${WINDS[g.windRound]}圈 第${g.handNumber}局｜底/台 ${view.settings.base}/${view.settings.tai}`+
     `${view.settings.ligu?'｜哩咕哩咕':''}<br>牌牆剩 ${g.wallCount} 張`+
