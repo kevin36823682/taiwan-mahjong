@@ -433,7 +433,7 @@ function newRoom(name, settings) {
     createdAt: Date.now(),
   };
   const token = uid();
-  room.players[0] = { token, name: cleanName(name), bot: false };
+  room.players[0] = { token, name: cleanName(name), bot: false, lastSeen: Date.now() };
   rooms.set(code, room);
   return { room, token, seat: 0 };
 }
@@ -460,6 +460,20 @@ function sanitizeSettings(s) {
 }
 function seatOf(room, token) {
   return room.players.findIndex(p => p && p.token === token);
+}
+/* 斷線顯示：真人靠前端每 700ms 輪詢 /api/state（及 action/signal）更新
+   lastSeen；超過 8 秒沒消息視為斷線。倒數計時不因斷線暫停，
+   吃碰逾時自動過、出牌逾時自動打牌照常進行。 */
+const OFFLINE_AFTER_MS = 8000;
+function touchPlayer(room, seat, now = Date.now()) {
+  const p = room && room.players[seat];
+  if (p && !p.bot) p.lastSeen = now;
+  return p;
+}
+function isPlayerOnline(p, now = Date.now()) {
+  if (!p) return false;
+  if (p.bot) return true; // 電腦永遠在桌上
+  return typeof p.lastSeen === 'number' && now - p.lastSeen <= OFFLINE_AFTER_MS;
 }
 function log(room, msg) {
   room.log.push(msg);
@@ -1291,12 +1305,12 @@ function maskedMelds(room, seat) {
       ? { type: 'ankan', tiles: m.tiles.map(() => -1), from: s, concealed: true }
       : m));
 }
-function playerView(room, seat) {
+function playerView(room, seat, now = Date.now()) {
   const g = room.game;
   const view = {
     code: room.code, phase: room.phase, settings: room.settings,
     hostSeat: room.hostSeat, mySeat: seat,
-    players: room.players.map(p => p ? { name: p.name, bot: p.bot } : null),
+    players: room.players.map(p => p ? { name: p.name, bot: p.bot, online: isPlayerOnline(p, now) } : null),
     voice: voicePresence(room),
     log: room.log.slice(-12),
   };
@@ -1492,6 +1506,7 @@ const server = http.createServer(async (req, res) => {
       if (body.token) {
         const seat = seatOf(room, body.token);
         if (seat >= 0) {
+          touchPlayer(room, seat);
           if (room.players[seat].bot && room.phase !== 'lobby') {
             // 已離開被電腦接手者回來：恢復真人
             room.players[seat].bot = false;
@@ -1505,7 +1520,7 @@ const server = http.createServer(async (req, res) => {
       const seat = room.players.findIndex(p => !p);
       if (seat === -1) return sendJson(res, { error: '房間已滿（4 人）' }, 400);
       const token = uid();
-      room.players[seat] = { token, name: cleanName(body.name), bot: false };
+      room.players[seat] = { token, name: cleanName(body.name), bot: false, lastSeen: Date.now() };
       log(room, room.players[seat].name + ' 加入牌桌');
       return sendJson(res, { code: room.code, token, seat, view: playerView(room, seat) });
     }
@@ -1514,6 +1529,7 @@ const server = http.createServer(async (req, res) => {
       const room = rooms.get(String(body.code || '').toUpperCase());
       if (!room) return sendJson(res, { error: '找不到房間' }, 404);
       const seat = seatOf(room, body.token);
+      touchPlayer(room, seat);
       if (seat !== room.hostSeat) return sendJson(res, { error: '只有桌主可以開始' }, 403);
       if (body.settings) room.settings = sanitizeSettings(body.settings);
       if (room.phase === 'gameEnd' && !(room.game && room.game.endSummaryViewed && room.game.endSummaryViewed[seat]))
@@ -1530,6 +1546,7 @@ const server = http.createServer(async (req, res) => {
       if (!room) return sendJson(res, { error: '找不到房間' }, 404);
       const seat = seatOf(room, body.token);
       if (seat === -1) return sendJson(res, { error: '身分驗證失敗，請重新加入' }, 403);
+      touchPlayer(room, seat);
       const r = handleAction(room, seat, body);
       if (r.error) return sendJson(res, r, 400);
       return sendJson(res, { ok: true, view: playerView(room, seat) });
@@ -1540,6 +1557,7 @@ const server = http.createServer(async (req, res) => {
       if (!room) return sendJson(res, { error: '找不到房間' }, 404);
       const seat = seatOf(room, body.token);
       if (seat === -1) return sendJson(res, { error: '身分驗證失敗，請重新加入' }, 403);
+      touchPlayer(room, seat);
       const r = handleSignal(room, seat, body);
       if (r.error) return sendJson(res, r, 400);
       return sendJson(res, r);
@@ -1548,6 +1566,7 @@ const server = http.createServer(async (req, res) => {
       const room = rooms.get(String(url.searchParams.get('code') || '').toUpperCase());
       if (!room) return sendJson(res, { error: '找不到房間' }, 404);
       const seat = seatOf(room, url.searchParams.get('token') || '');
+      touchPlayer(room, seat); // 輪詢即心跳；斷線者停止輪詢，8 秒後顯示斷線
       return sendJson(res, { view: playerView(room, seat) });
     }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -1568,4 +1587,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
+module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, touchPlayer, isPlayerOnline, OFFLINE_AFTER_MS };
