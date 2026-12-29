@@ -281,6 +281,10 @@
   .records-table td.pos { color:#7dff9a; font-weight:900; }
   .records-table td.neg { color:#ff9a9a; font-weight:900; }
   .records-wrap { overflow-x:auto; }
+  .records-card { border:1px solid #ffffff33; border-radius:14px; padding:10px 12px 2px;
+    margin:10px 0; background:#ffffff0d; }
+  .records-card-head { font-weight:bold; color:#ffe27a; font-size:clamp(15px,2.6vmin,19px);
+    font-variant-numeric:tabular-nums; }
   .records-list { display:flex; flex-direction:column; gap:8px; margin:10px 0 12px; }
   .records-row { display:flex; align-items:center; gap:14px; padding:12px 16px; border-radius:12px;
     background:#ffffff14; border:1px solid #ffffff2a; font-size:clamp(17px,3vmin,22px); }
@@ -789,7 +793,7 @@ const RULES_HTML=`
   <h3>吃、碰、槓、胡</h3>
   <ul>
     <li><b>吃牌</b>：只能吃上家打出的牌；副露中被吃的那張放在中間並以金框標示。</li>
-    <li><b>碰牌</b>：可碰任何一家打出的牌。</li>
+    <li><b>碰牌</b>：可碰任何一家打出的牌。<b>過水碰</b>：同一輪可碰卻沒碰的牌，在自己下次打牌前不能再碰同張；自己打出一張後解除。只限制碰，吃、槓、胡不受影響。</li>
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
     <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 4 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
@@ -853,70 +857,110 @@ const TAI_HTML=`
   <div class="info-note"><b>不計台：天胡、地胡、河底撈魚。</b>起手／首摸胡照正常算門清、自摸等台；最後一張打出被胡也不另計河底。花只算正花與花槓，風只算門風刻與圈風刻，單張不算台。</div>`;
 
 /* ===== 本機戰績（不用登入，存這台裝置的 localStorage）=====
-   每局結算伺服器附 result.stats 事件；以 房間+事件id+累計分數 去重，
-   同一局重複輪詢/重連只記一次。只記真人玩家（電腦不記），以名字區分；
+   每一場牌桌一張自己的戰績卡（日期時間＋桌號/房間代碼＋四家名稱金額，
+   自己排最前），不跨場累計；歷史卡片新到舊排列，最多保存 50 場。
+   進行中的牌局是最新一張卡（標「進行中」），打完後移入歷史。
+   每局結算伺服器附 result.stats 事件，以場次 gameId 去重，
+   同一場重複輪詢/重連只會更新同一張卡，不會重複建卡。
    換裝置/清除瀏覽器資料戰績就沒了，也不會同步到其他裝置。 */
 const RECORDS_KEY='mj_records_v1';
+const RECORDS_MAX_GAMES=50;
+function validRecordCard(c){
+  return !!(c && typeof c==='object' && Array.isArray(c.players) && c.players.length===4);
+}
+function normalizeRecords(r){
+  const out={games:[], current:null, seen:[]};
+  if(!r || typeof r!=='object') return out;
+  if(Array.isArray(r.games)) out.games=r.games.filter(validRecordCard).slice(0,RECORDS_MAX_GAMES);
+  if(validRecordCard(r.current)) out.current=r.current;
+  if(Array.isArray(r.seen)) out.seen=r.seen.slice(-1000);
+  // 舊版只有 lastTable（最近一桌）：遷移成進行中卡片，之後同房結算會接續同一張
+  if(!out.current && !out.games.length && validRecordCard(r.lastTable)){
+    out.current={id:'legacy:'+(r.lastTable.roomCode||''), roomCode:r.lastTable.roomCode||'',
+      ownSeat:r.lastTable.ownSeat, ownName:r.lastTable.ownName||'',
+      players:r.lastTable.players, startedAt:r.lastTable.updatedAt||Date.now(),
+      updatedAt:r.lastTable.updatedAt||Date.now(), finished:false, recordedHands:1};
+  }
+  return out;
+}
 function loadRecords(){
-  try{
-    const r=JSON.parse(localStorage.getItem(RECORDS_KEY)||'null');
-    if(r && typeof r==='object' && r.players && Array.isArray(r.seen)) return r;
-  }catch(e){}
-  return {players:{}, seen:[]};
+  try{ return normalizeRecords(JSON.parse(localStorage.getItem(RECORDS_KEY)||'null')); }
+  catch(e){ return normalizeRecords(null); }
 }
 function saveRecords(r){
   try{ localStorage.setItem(RECORDS_KEY, JSON.stringify(r)); }catch(e){}
 }
-function emptyRecord(){
-  return {games:0,hands:0,wins:0,selfDraw:0,ron:0,dealIn:0,
-    mijiDeclares:0,mijiWins:0,totalScore:0,bestTai:0,lastPlayed:0};
+function recordCardFrom(roomCode, gameId, players, scores, ownSeat){
+  const seat=(typeof ownSeat==='number' && players[ownSeat]) ? ownSeat : 0;
+  return {id:gameId||('room:'+(roomCode||'')), roomCode:roomCode||'',
+    ownSeat:seat, ownName:(players[seat]&&players[seat].name)||'',
+    players:players.map((pl,i)=>({name:(pl&&pl.name)||('玩家'+(i+1)),
+      bot:!!(pl&&pl.bot), amount:(scores&&scores[i])||0})),
+    startedAt:Date.now(), updatedAt:Date.now(), finished:false, recordedHands:0};
 }
-/* 純函數：把一局 stats 套進戰績物件；已記過回傳 false（去重） */
+function sameRecordCard(a,b){
+  if(!a || !b) return false;
+  if(a.id===b.id) return true;
+  // 舊版遷移卡尚無 gameId：同房間代碼視為同一場，接續更新
+  return a.id.indexOf('legacy:')===0 && a.roomCode && a.roomCode===b.roomCode;
+}
+/* 把卡片放進歷史（新到舊、依 id 去重、最多 50 場） */
+function upsertGameRecord(records, card){
+  const i=records.games.findIndex(g=>sameRecordCard(g,card));
+  if(i>=0){
+    card.startedAt=records.games[i].startedAt||card.startedAt;
+    card.recordedHands=Math.max(card.recordedHands||0, records.games[i].recordedHands||0);
+    records.games.splice(i,1);
+  }
+  records.games.unshift(card);
+  records.games=records.games.slice(0,RECORDS_MAX_GAMES);
+}
+/* 更新進行中卡片；換成新的一場時，舊的未打完牌局先封存成自己的卡片 */
+function setCurrentRecord(records, card){
+  const prev=records.current;
+  if(prev && sameRecordCard(prev,card)){
+    card.startedAt=prev.startedAt||card.startedAt;
+    card.recordedHands=Math.max(card.recordedHands||0, prev.recordedHands||0);
+    if(JSON.stringify(prev.players)===JSON.stringify(card.players) &&
+       prev.ownSeat===card.ownSeat) card.updatedAt=prev.updatedAt||card.updatedAt;
+  }else if(prev && ((prev.recordedHands||0)>0 || prev.players.some(pl=>pl.amount))){
+    upsertGameRecord(records, prev); // 未打完也保留成一張卡，不與新場累計
+  }
+  records.current=card;
+}
+/* 純函數：把一局 stats 套進戰績；已記過的局回傳 false（去重） */
 function applyHandStats(records, roomCode, st, ownSeat){
-  if(!st || !Array.isArray(st.players)) return false;
-  // 最近一桌四家：名稱+該場累計金額（含電腦與金額 0 的真人），自己座位記下供顯示排最前
+  if(!st || !Array.isArray(st.players) || st.players.length!==4) return false;
+  if(!Array.isArray(records.games)) records.games=[];
+  if(!Array.isArray(records.seen)) records.seen=[];
   const seat=(typeof ownSeat==='number' && st.players[ownSeat]) ? ownSeat
-    : (records.lastTable && typeof records.lastTable.ownSeat==='number' ? records.lastTable.ownSeat : 0);
-  const ltPlayers=st.players.map((pl,i)=>({name:(pl&&pl.name)||('玩家'+(i+1)),
-      bot:!!(pl&&pl.bot), amount:(st.scores&&st.scores[i])||0}));
-  const prevLt=records.lastTable;
-  const ltChanged=!prevLt || prevLt.roomCode!==(roomCode||'') ||
-    JSON.stringify(prevLt.players)!==JSON.stringify(ltPlayers);
-  records.lastTable={ownSeat:seat, roomCode:roomCode||'',
-    ownName:(st.players[seat]&&st.players[seat].name)||'',
-    players:ltPlayers,
-    // 日期時間在每局結算（金額有變）時更新，重複輪詢不跳動
-    updatedAt:ltChanged?Date.now():((prevLt&&prevLt.updatedAt)||Date.now())};
+    : (records.current && typeof records.current.ownSeat==='number'
+        ? records.current.ownSeat : 0);
+  const card=recordCardFrom(roomCode, st.gameId, st.players, st.scores, seat);
   const key=[roomCode||'', st.id||('hand'+st.handNumber),
     (st.scores||[]).join('/')].join('|');
-  if(records.seen.includes(key)) return false;
-  records.seen.push(key);
-  if(records.seen.length>1000) records.seen=records.seen.slice(-1000);
-  const now=Date.now();
-  st.players.forEach((pl,seat)=>{
-    if(!pl || pl.bot || !pl.name) return; // 電腦不記
-    const r=records.players[pl.name] || (records.players[pl.name]=emptyRecord());
-    r.hands++;
-    if(st.gameEnd) r.games++;
-    r.totalScore += (st.scoreDelta && st.scoreDelta[seat]) || 0;
-    if((st.mijiDeclared||[]).includes(seat)) r.mijiDeclares++;
-    r.lastPlayed=now;
-  });
-  for(const w of (st.winners||[])){
-    const pl=st.players[w.seat];
-    if(pl && !pl.bot && pl.name){
-      const r=records.players[pl.name];
-      r.wins++;
-      if(w.selfDraw) r.selfDraw++; else r.ron++;
-      if(w.miji) r.mijiWins++;
-      if((w.taiTotal||0)>r.bestTai) r.bestTai=w.taiTotal;
-    }
-    if(!w.selfDraw && w.from!=null){
-      const fp=st.players[w.from];
-      if(fp && !fp.bot && fp.name) records.players[fp.name].dealIn++;
-    }
+  const isNew=!records.seen.includes(key);
+  if(isNew){
+    records.seen.push(key);
+    if(records.seen.length>1000) records.seen=records.seen.slice(-1000);
+    card.recordedHands=1;
   }
-  return true;
+  if(st.gameEnd){
+    card.finished=true;
+    card.finishedAt=Date.now();
+    // 同一場已封存時保留原完成時間，重複輪詢不跳動
+    const old=records.games.find(g=>sameRecordCard(g,card));
+    if(old && old.finishedAt) card.finishedAt=old.finishedAt;
+    if(records.current && sameRecordCard(records.current,card)){
+      card.startedAt=records.current.startedAt||card.startedAt;
+      card.recordedHands=Math.max(card.recordedHands, records.current.recordedHands||0);
+      records.current=null;
+    }
+    upsertGameRecord(records, card);
+  }else{
+    setCurrentRecord(records, card);
+  }
+  return isNew;
 }
 function recordHandResult(v){
   if(!v || (v.phase!=='handEnd' && v.phase!=='gameEnd')) return;
@@ -926,24 +970,16 @@ function recordHandResult(v){
   applyHandStats(records, v.code, st, (typeof v.mySeat==='number'?v.mySeat:mySeat));
   saveRecords(records);
 }
-/* 同場四家即時同步：牌局中就把四家名稱+目前累計金額寫入 lastTable，
-   每局結算後金額自然更新；不列其他桌/其他玩家。日期時間只在結算時更新。 */
+/* 進行中牌局即時同步成最新一張卡：四家名稱+目前金額，日期時間只在金額變時更新 */
 function syncSameTable(v){
-  if(!v || !v.game || !Array.isArray(v.game.scores) ||
+  if(!v || v.phase==='gameEnd' || !v.game || !Array.isArray(v.game.scores) ||
      !Array.isArray(v.players) || v.players.length!==4 ||
      v.players.some(pl=>!pl)) return;
   const seat=(typeof v.mySeat==='number' && v.players[v.mySeat])?v.mySeat:0;
-  const players=v.players.map((pl,i)=>({name:pl.name||('玩家'+(i+1)),
-    bot:!!pl.bot, amount:v.game.scores[i]||0}));
+  const card=recordCardFrom(v.code, v.game.grabId, v.players, v.game.scores, seat);
   const records=loadRecords();
-  const prev=records.lastTable;
-  const sameTable=prev && prev.roomCode===(v.code||'');
-  if(sameTable && prev.ownSeat===seat &&
-     JSON.stringify(prev.players)===JSON.stringify(players)) return;
-  records.lastTable={ownSeat:seat, roomCode:v.code||'',
-    ownName:(v.players[seat]&&v.players[seat].name)||'',
-    players,
-    updatedAt:sameTable?(prev.updatedAt||Date.now()):Date.now()};
+  if(records.games.some(g=>sameRecordCard(g,card))) return; // 已封存的場次不重建
+  setCurrentRecord(records, card);
   saveRecords(records);
 }
 function formatRecordsTime(ts){
@@ -955,28 +991,37 @@ function formatRecordsTime(ts){
 function escHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+function recordCardHtml(card, inProgress){
+  const ps=card.players;
+  const own=(typeof card.ownSeat==='number' && ps[card.ownSeat])?card.ownSeat:0;
+  const rows=[0,1,2,3].map(k=>ps[(own+k)%4])
+    .map((pl,i)=>{
+      const amount=pl.amount||0;
+      const cls=amount>0?'pos':(amount<0?'neg':'');
+      return '<div class="records-row'+(i===0?' own':'')+'">'+
+        '<span class="records-name">'+escHtml(pl.name)+(i===0?'（你）':'')+'</span>'+
+        '<span class="records-amount '+cls+'">'+(amount>0?'+':'')+amount+'</span></div>';
+    }).join('');
+  const when=card.finishedAt||card.updatedAt||card.startedAt;
+  const state=inProgress?'進行中':(card.finished?'已結束':'未打完');
+  return '<div class="records-card">'+
+    '<div class="records-card-head">🕒 '+formatRecordsTime(when)+
+    '　桌號/房間代碼 <b>'+escHtml(card.roomCode||'—')+'</b>　'+state+'</div>'+
+    '<div class="records-list">'+rows+'</div></div>';
+}
 function recordsHtml(){
   const records=loadRecords();
-  const lt=records.lastTable;
-  // 只顯示同場四家（自己最前、其餘依座位），不列其他桌/其他玩家
-  if(!lt || !Array.isArray(lt.players) || lt.players.length!==4)
-    return '<div class="info-note">還沒有同場戰績。開桌打完一局結算後，'+
-      '會自動記錄同場四家的名稱與金額在這台裝置（不用登入）；'+
+  const cards=[];
+  if(validRecordCard(records.current)) cards.push({card:records.current, inProgress:true});
+  for(const g of records.games) if(validRecordCard(g)) cards.push({card:g, inProgress:false});
+  if(!cards.length)
+    return '<div class="info-note">還沒有戰績。開桌打牌後，每一場會自動記錄成一張卡'+
+      '（日期時間、桌號/房間代碼、四家名稱與金額）在這台裝置（不用登入）；'+
       '換裝置或清除瀏覽器資料就會消失。</div>';
-  const ps=lt.players;
-  const own=(typeof lt.ownSeat==='number' && ps[lt.ownSeat])?lt.ownSeat:0;
-  const rows=[0,1,2,3].map(k=>ps[(own+k)%4])
-    .map((pl,i)=>({name:pl.name, amount:pl.amount||0, own:i===0}));
-  const body=rows.map(r=>{
-    const cls=r.amount>0?'pos':(r.amount<0?'neg':'');
-    return '<div class="records-row'+(r.own?' own':'')+'">'+
-      '<span class="records-name">'+escHtml(r.name)+(r.own?'（你）':'')+'</span>'+
-      '<span class="records-amount '+cls+'">'+(r.amount>0?'+':'')+r.amount+'</span></div>';
-  }).join('');
-  return '<div class="info-note">🕒 '+formatRecordsTime(lt.updatedAt)+
-    '（每局結算更新）<br>同場四家金額，自己排在最前面；'+
+  return '<div class="info-note">每一場牌桌一張戰績卡，不跨場累計；最新在最上面，'+
+    '最多保存 '+RECORDS_MAX_GAMES+' 場。四家金額自己排在最前面；'+
     '戰績存在這台裝置的瀏覽器（不用登入、不上傳），換裝置或清除瀏覽器資料就會消失。</div>'+
-    '<div class="records-list">'+body+'</div>'+
+    cards.map(c=>recordCardHtml(c.card,c.inProgress)).join('')+
     '<button id="clearRecordsBtn">🗑 清除本機戰績</button>';
 }
 function bindClearRecords(){
@@ -1533,6 +1578,7 @@ function renderActions(){
     const c=g.myClaims;
     h+=`<span class="claim-label">${g.claimKongRob?'有人補槓，可搶槓':'有人打'}</span>`+tileEl(c.tile,'claim-tile');
     if(g.timer&&g.timer.kind==='claims') h+=`<span class="timer-count">${timerRemaining()} 秒</span>`;
+    if((g.myPongPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水碰：自己打牌前不能再碰這張</span>`;
     if(c.acts.includes('win')) h+=`<button class="win" onclick="claim('win')">胡</button>`;
     if(c.acts.includes('kong')) h+=`<button onclick="claim('kong')">槓</button>`;
     if(c.acts.includes('pong')) h+=`<button onclick="claim('pong')">碰</button>`;
@@ -1542,6 +1588,8 @@ function renderActions(){
       });
     }
     h+=`<button class="pass" onclick="claim('pass')">過</button>`;
+  } else if(view.phase==='playing' && g.turnPhase==='claims' && g.lastDiscard && !g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)){
+    h+=`<span class="claim-label">過水碰：自己打牌前不能再碰</span>`+tileEl(g.lastDiscard.tile,'claim-tile');
   } else if(canDiscard()){
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
     if(g.mySelfWinBlocked) h+=`<span class="claim-label">明槓前已聽牌，本次補摸不能自摸，請打牌</span>`;
