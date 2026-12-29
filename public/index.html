@@ -58,6 +58,9 @@
   .pname.turn { background:#f5b301; color:#3a2a00; border-color:#ffe27a;
     box-shadow:0 0 22px #f5b301cc; }
   .pname.speaking { outline:3px solid #2ee66b; outline-offset:1px; box-shadow:0 0 16px #2ee66baa; }
+  .pname.offline { opacity:.55; filter:grayscale(.85); background:#3a3a3acc; color:#ddd; }
+  .pname .offline-tag { color:#ff6b6b; font-weight:900; }
+  #seatBottom .pname.offline { background:#3a3a3ae6; }
   #toolbarPanel select { width:100%; padding:8px 10px; font-size:14px; border-radius:9px;
     background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
   #toolbarPanel select option { color:#111; }
@@ -630,6 +633,7 @@ function tileEl(t, cls, extra){
 let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
 let lastMijiSeq=null, mijiBannerTimer=null; // null=尚未建立基準（重連不重播舊宣告）
+let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | male | off
 let ttsVoices=[];
 function refreshTtsVoices(){ try{ ttsVoices=speechSynthesis.getVoices()||[]; }catch(e){} }
@@ -801,6 +805,7 @@ const RULES_HTML=`
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
     <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 4 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
+    <li><b>斷線顯示</b>：真人玩家超過 8 秒沒連線，名牌會變灰並顯示「🔴斷線」；重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
   </ul>
   <h3>食替</h3>
   <ul>
@@ -1282,7 +1287,9 @@ function nameplateHTML(seat){
   const vInfo=view.voice&&view.voice[seat];
   const vIcon=p.bot?' 🤖':(vInfo?(vInfo.muted?' 🔇':' 🎤'):'');
   const isMiji=!!(g.miji&&g.miji[seat]);
-  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}${isMiji?' miji':''}" data-seat="${seat}">${wind} ${escapeHtml(p.name)}${vIcon}`+
+  const offline=!p.bot && p.online===false;
+  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}${isMiji?' miji':''}${offline?' offline':''}" data-seat="${seat}">${wind} ${escapeHtml(p.name)}${vIcon}`+
+    (offline?' <span class="offline-tag">🔴斷線</span>':'')+
     (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
     `　${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`+
     (isMiji?'<div class="miji-badge">🔒 咪機聽牌中</div>':'');
@@ -1651,7 +1658,7 @@ function selfKong(kind,tile){ act({type:'selfKong',kind,tile}); }
 function renderLobby(){
   $('overlay').style.display='flex';
   const isHost=mySeat===view.hostSeat;
-  const seats=view.players.map((p,i)=>p?`${i+1}. ${escapeHtml(p.name)}${i===view.hostSeat?'（桌主）':''}`:`${i+1}. 等待加入…（開始後電腦補位）`).join('<br>');
+  const seats=view.players.map((p,i)=>p?`${i+1}. ${escapeHtml(p.name)}${i===view.hostSeat?'（桌主）':''}${(!p.bot&&p.online===false)?' <span style="color:#ff6b6b;font-weight:900">🔴斷線</span>':''}`:`${i+1}. 等待加入…（開始後電腦補位）`).join('<br>');
   $('overlayCard').className='card';
   $('overlayCard').innerHTML=`
     <h2 style="margin:0;text-align:center">等待室</h2>
@@ -1866,10 +1873,42 @@ function renderResult(){
   };
 }
 
+function showConnToast(msg){
+  let b=$('connToast');
+  if(!b){
+    b=document.createElement('div');
+    b.id='connToast';
+    b.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:998;'+
+      'background:#14532de6;color:#fff;padding:10px 18px;border-radius:99px;font-size:16px;font-weight:800;'+
+      'max-width:92vw;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:none;transition:opacity .3s';
+    document.body.appendChild(b);
+  }
+  b.textContent=msg; b.style.opacity='1'; b.style.display='block';
+  clearTimeout(connToastTimer);
+  connToastTimer=setTimeout(()=>{ b.style.opacity='0';
+    setTimeout(()=>{ b.style.display='none'; },320); },2600);
+}
+function trackOnline(v){
+  // 以名字追蹤真人在線狀態：斷線→在線跳「已重新連線」提示；
+  // 首次進場只建立基準不提示，自己不提示。
+  const now={};
+  (v.players||[]).forEach((p,i)=>{
+    if(p&&!p.bot) now[p.name]={online:p.online!==false,seat:i};
+  });
+  if(prevOnlineByName){
+    Object.keys(now).forEach(name=>{
+      const prev=prevOnlineByName[name];
+      if(prev && prev.online===false && now[name].online===true && now[name].seat!==v.mySeat)
+        showConnToast('🟢 '+name+' 已重新連線');
+    });
+  }
+  prevOnlineByName=now;
+}
 function applyView(v){
   if(!v) return;
   // 戰績記錄失敗不能擋牌桌渲染（曾因函數未定義讓整桌空白）
   try{ recordHandResult(v); syncSameTable(v); }catch(e){ console.error('戰績記錄失敗',e); }
+  try{ trackOnline(v); }catch(e){ console.error('斷線追蹤失敗',e); }
   view=v; mySeat=v.mySeat;
   if(voiceJoined && voiceSeat!==-1 && voiceSeat!==mySeat){
     // 抓位重排座位：關掉舊連線，用新座位重新加入語音（麥克風不用重開）
