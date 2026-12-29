@@ -45,9 +45,9 @@
   .pname.turn { background:#f5b301; color:#3a2a00; border-color:#ffe27a;
     box-shadow:0 0 22px #f5b301cc; }
   .pname.speaking { outline:3px solid #2ee66b; outline-offset:1px; box-shadow:0 0 16px #2ee66baa; }
-  #toolbar select { width:auto; padding:7px 6px; font-size:14px; border-radius:9px;
+  #toolbarPanel select { width:100%; padding:8px 10px; font-size:14px; border-radius:9px;
     background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
-  #toolbar select option { color:#111; }
+  #toolbarPanel select option { color:#111; }
   #micBtn.on { background:#178a4c; color:#fff; }
   #muteBtn.muted { background:#d92b2b; color:#fff; }
   .pname .dealer { color:#ff6b6b; } .pname.turn .dealer { color:#c40000; }
@@ -182,8 +182,23 @@
   #log { font-size:clamp(10px,1.5vmin,12px); opacity:.9; text-align:center; max-width:min(280px,40vw);
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 3px #000; }
 
-  #toolbar { position:absolute; top:6px; right:6px; display:flex; gap:6px; z-index:30; }
+  /* 右上角選單（開闔式）：平常只留「☰ 設定」小按鈕，不擋牌桌；
+     點開才在按鈕下方展開面板，開闔狀態記在瀏覽器。房間代碼在左上角，永遠顯示。 */
+  #toolbar { position:absolute; top:6px; right:6px; display:flex; flex-direction:column;
+    align-items:flex-end; gap:6px; z-index:30; max-width:calc(100vw - 12px); }
   #toolbar button { padding:8px 12px; font-size:14px; border-radius:9px; }
+  #menuBtn { position:relative; background:#00000099; color:#fff;
+    border:1px solid #ffffff66; box-shadow:0 2px 8px #0009; }
+  /* 語音對話開啟中時，收合狀態也在按鈕上亮綠點提示 */
+  #menuBtn.voice-on::after { content:""; position:absolute; top:5px; right:5px;
+    width:9px; height:9px; border-radius:50%; background:#2ee66b;
+    border:1.5px solid #fff; box-shadow:0 0 8px #2ee66bcc; }
+  #toolbarPanel { display:none; flex-direction:column; gap:6px;
+    width:min(220px,calc(100vw - 12px)); max-height:calc(100dvh - 64px); overflow:auto;
+    padding:8px; background:#000000d9; border:1px solid #ffffff44; border-radius:14px;
+    box-shadow:0 10px 32px #000c; backdrop-filter:blur(4px); }
+  #toolbar.open #toolbarPanel { display:flex; }
+  #toolbarPanel button { width:100%; text-align:center; white-space:nowrap; }
   #leaveBtn { background:#d92b2b; color:#fff; }
   #roomCodeBox { position:absolute; top:6px; left:6px; z-index:30; background:#00000077;
     padding:7px 13px; border-radius:10px; font-size:15px; }
@@ -333,16 +348,20 @@
   <div id="mijiBanner" role="alert"></div>
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
   <div id="toolbar" style="display:none">
-    <button id="micBtn" class="secondary" title="與同桌真人玩家語音對話（需允許麥克風；少數嚴格網路可能連不上）">🎤 語音對話</button>
-    <button id="muteBtn" class="secondary" style="display:none">🔇 靜音</button>
-    <select id="callVoiceSelect" title="麻將喊牌聲音">
-      <option value="female">👩 女聲</option>
-      <option value="male">👨 男聲</option>
-      <option value="off">🔇 喊牌關</option>
-    </select>
-    <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
-    <button id="fsBtn" class="secondary">⛶ 全畫面</button>
-    <button id="leaveBtn">離開牌桌</button>
+    <button id="menuBtn" class="secondary" aria-expanded="false" aria-controls="toolbarPanel"
+      title="開啟／收合選單（語音、喊牌、聽牌提示、全畫面、離開牌桌）">☰ 設定</button>
+    <div id="toolbarPanel" aria-hidden="true">
+      <button id="micBtn" class="secondary" title="與同桌真人玩家語音對話（需允許麥克風；少數嚴格網路可能連不上）">🎤 語音對話</button>
+      <button id="muteBtn" class="secondary" style="display:none">🔇 靜音</button>
+      <select id="callVoiceSelect" title="麻將喊牌聲音">
+        <option value="female">👩 女聲</option>
+        <option value="male">👨 男聲</option>
+        <option value="off">🔇 喊牌關</option>
+      </select>
+      <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
+      <button id="fsBtn" class="secondary">⛶ 全畫面</button>
+      <button id="leaveBtn">離開牌桌</button>
+    </div>
   </div>
   <div id="actions"></div>
   <button id="discardBtn">出牌</button>
@@ -576,6 +595,21 @@ $('callVoiceSelect').onchange=()=>{
   if(callVoice==='off'){ if(window.speechSynthesis) speechSynthesis.cancel(); }
   else speak(callVoice==='male'?'男聲':'女聲');
 };
+/* 右上角開闔式選單：預設收合（只留「☰ 設定」不擋牌桌），
+   點按展開／收合，狀態記在瀏覽器；房間代碼不受影響、永遠顯示。 */
+let menuOpen=localStorage.getItem('mj_menu_open')==='open';
+function syncMenu(){
+  $('toolbar').classList.toggle('open',menuOpen);
+  $('menuBtn').setAttribute('aria-expanded',String(menuOpen));
+  $('menuBtn').textContent=menuOpen?'✕ 收起選單':'☰ 設定';
+  $('toolbarPanel').setAttribute('aria-hidden',String(!menuOpen));
+}
+$('menuBtn').onclick=()=>{
+  menuOpen=!menuOpen;
+  localStorage.setItem('mj_menu_open',menuOpen?'open':'closed');
+  syncMenu();
+};
+syncMenu();
 
 /* ===== 玩家語音對話（WebRTC 點對點，伺服器只轉送 signaling） =====
    點「語音對話」才要求麥克風權限；只連同桌真人，電腦不參與。
@@ -597,6 +631,7 @@ async function signalApi(body){
 function updateMicUI(){
   $('micBtn').textContent=voiceJoined?'🎤 語音中（離開）':'🎤 語音對話';
   $('micBtn').classList.toggle('on',voiceJoined);
+  $('menuBtn').classList.toggle('voice-on',voiceJoined);
   $('muteBtn').style.display=voiceJoined?'':'none';
   $('muteBtn').textContent=micMuted?'🔊 取消靜音':'🔇 靜音';
   $('muteBtn').classList.toggle('muted',micMuted);
