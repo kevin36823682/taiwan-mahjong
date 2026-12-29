@@ -508,6 +508,7 @@ function startHand(room) {
   g.lastDiscard = null;
   g.claims = null;
   g.result = null;
+  g.scoresAtHandStart = g.scores.slice(); // 本局開始分數，結算算本局得分差（本機戰績用）
   g.discardCount = 0; g.drawCounts = [0,0,0,0]; g.anyOpenMeld = false;
   g.drawnInfo = null; g.pendingKong = null; g.forbidden = null; g.miji = [false,false,false,false];
   g._botMijiDeclined = [false,false,false,false]; // 電腦每局只決定一次是否咪機
@@ -832,6 +833,27 @@ function finishHand(room, dealerStays) {
     g.endSummaryViewed = [false,false,false,false]; // 兩階段：先胡牌/流局結算，再看總結金額
   } else {
     room.phase = 'handEnd';
+  }
+  // 本機戰績事件：前端存 localStorage（不用登入），以 id 去重，
+  // 同一局結算畫面重複輪詢/重連只記一次。grabId 每場牌局不同，
+  // 房間代碼重用或伺服器重啟也不會與舊局撞號。
+  if (g.result) {
+    const startScores = g.scoresAtHandStart || g.scores;
+    g.result.stats = {
+      id: (g.grabId || room.code) + ':' + g.handNumber,
+      gameId: g.grabId || null,
+      handNumber: g.handNumber, windRound: g.windRound,
+      gameEnd: room.phase === 'gameEnd',
+      type: g.result.type,
+      players: room.players.map(p => p ? { name: p.name, bot: !!p.bot } : null),
+      scores: g.scores.slice(),
+      scoreDelta: g.scores.map((s, i) => s - (startScores[i] || 0)),
+      winners: (g.result.winners || []).map(w => ({
+        seat: w.seat, selfDraw: !!w.selfDraw, from: w.from ?? null,
+        taiTotal: w.taiTotal || 0, miji: !!(g.miji && g.miji[w.seat]),
+      })),
+      mijiDeclared: [0, 1, 2, 3].filter(s => g.miji && g.miji[s]),
+    };
   }
 }
 function nextHand(room) {
