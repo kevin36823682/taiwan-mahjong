@@ -403,10 +403,23 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
   if ([34, 35, 36, 37].every(f => fl.includes(f))) flowerTai += 1;
   if ([38, 39, 40, 41].every(f => fl.includes(f))) flowerTai += 1;
   add('花', flowerTai);
-  // 三元 / 風刻
-  for (let t = 31; t <= 33; t++) if (c[t] >= 3) add(TILE_NAMES[t], 1);
-  if (c[27 + seatWind] >= 3) add('門風', 1);
-  if (c[27 + (g.windRound || 0)] >= 3) add('圈風', 1);
+  // 三元 / 四喜（台灣常見台數）：小三元4、大三元8、小四喜8、大四喜16。
+  // 小/大三元不再另計三元刻；小/大四喜不再另計門風/圈風（小四喜8台總計、大四喜16台總計）。
+  const dragonSets = [31, 32, 33].filter(t => c[t] >= 3).length;
+  const dragonPair = [31, 32, 33].some(t => c[t] === 2);
+  const windSets = [27, 28, 29, 30].filter(t => c[t] >= 3).length;
+  const windPair = [27, 28, 29, 30].some(t => c[t] === 2);
+  const bigFourWinds = winType === 'standard' && windSets === 4;
+  const smallFourWinds = winType === 'standard' && windSets === 3 && windPair;
+  if (winType === 'standard' && dragonSets === 3) add('大三元', 8);
+  else if (winType === 'standard' && dragonSets === 2 && dragonPair) add('小三元', 4);
+  else for (let t = 31; t <= 33; t++) if (c[t] >= 3) add(TILE_NAMES[t], 1);
+  if (bigFourWinds) add('大四喜', 16);
+  else if (smallFourWinds) add('小四喜', 8);
+  if (!bigFourWinds && !smallFourWinds) {
+    if (c[27 + seatWind] >= 3) add('門風', 1);
+    if (c[27 + (g.windRound || 0)] >= 3) add('圈風', 1);
+  }
   // 碰碰胡：全刻子（將除外，簡化判定：無順子可能 — 以手牌刻子結構檢查）
   if (winType === 'standard') {
     const hc = counts(hand);
