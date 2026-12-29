@@ -1334,7 +1334,7 @@ function playerView(room, seat, now = Date.now()) {
   const g = room.game;
   const view = {
     code: room.code, phase: room.phase, settings: room.settings,
-    hostSeat: room.hostSeat, mySeat: seat,
+    hostSeat: room.hostSeat, mySeat: seat, dissolved: !!room.dissolved,
     players: room.players.map(p => p ? { name: p.name, bot: p.bot, online: isPlayerOnline(p, now) } : null),
     voice: voicePresence(room),
     log: room.log.slice(-12),
@@ -1402,6 +1402,24 @@ function readBody(req) {
 function handleAction(room, seat, body) {
   const g = room.game;
   const type = body.type;
+  if (type === 'cancelRoom') {
+    if (room.phase !== 'lobby') return { error: '牌局已開始，不能取消開桌' };
+    if (seat !== room.hostSeat) return { error: '只有桌主可以取消開桌' };
+    room.dissolved = true; room.phase = 'dissolved';
+    log(room, '桌主取消開桌，房間已解散');
+    setTimeout(() => rooms.delete(room.code), 60000).unref?.();
+    return { ok: true, dissolved: true };
+  }
+  if (type === 'leaveRoom') {
+    if (room.phase !== 'lobby') return { error: '牌局已開始，請用離開牌桌' };
+    if (seat === room.hostSeat) return { error: '桌主請用取消開桌' };
+    if (room.voice) delete room.voice[seat];
+    if (room.signals) room.signals = room.signals.filter(m => m.from !== seat && m.to !== seat);
+    const name = room.players[seat] ? room.players[seat].name : '';
+    room.players[seat] = null;
+    log(room, name + ' 離開房間');
+    return { ok: true, left: true };
+  }
   if (type === 'leave') {
     const p = room.players[seat];
     if (p && !p.bot) {
