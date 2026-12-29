@@ -111,6 +111,26 @@ function isWinning(hand, meldCount, ligu) {
   return false;
 }
 
+/* 聽牌提示（只算自己）：手牌為等待張數（16-3*副露）時，
+   逐一試 34 種牌，胡得了就是聽的牌；剩餘張數 = 4 - 自己手牌
+   - 四家棄牌 - 四家副露（看得到的都扣掉，估計值）。 */
+function tenpaiWaits(room, seat) {
+  const g = room.game;
+  const hand = g.hands[seat];
+  if (hand.length !== 16 - 3 * g.melds[seat].length) return [];
+  const visible = counts(hand);
+  for (let s = 0; s < 4; s++) {
+    for (const t of g.discards[s]) if (t < 34) visible[t]++;
+    for (const m of g.melds[s]) for (const t of m.tiles) if (t < 34) visible[t]++;
+  }
+  const waits = [];
+  for (let t = 0; t < 34; t++) {
+    if (isWinning(hand.concat(t), g.melds[seat].length, room.settings.ligu))
+      waits.push({ tile: t, remaining: Math.max(0, 4 - visible[t]) });
+  }
+  return waits;
+}
+
 /* 平胡：門清（無吃碰明槓，暗槓不算但全順子本就無槓）、放槍胡（非自摸）、
    五組全順子、將為數牌、無字牌、無花牌、非獨聽（胡牌前聽兩種以上） */
 function isPinghu(room, seat, selfDraw, winTile) {
@@ -436,11 +456,32 @@ function doDiscard(room, seat, tile) {
   return true;
 }
 
+/* 宣告優先權：胡 > 碰/槓 > 吃。已選的宣告若高於所有未回應者
+   能選的最高優先權，立即結算，不等低優先權者（例如有人碰了，
+   就跳過吃牌詢問）。胡還要等其他可胡者回應，才能判定
+   一炮雙響攔胡/三響付三家。 */
+function claimPriority(type) {
+  return type === 'win' ? 3 : (type === 'pong' || type === 'kong') ? 2
+    : type === 'chow' ? 1 : 0;
+}
+function canResolveClaimsEarly(claims) {
+  const entries = Object.values(claims);
+  const pending = entries.filter(c => !c.response);
+  if (!pending.length) return true;
+  const chosen = Math.max(0, ...entries.filter(c => c.response)
+    .map(c => claimPriority(c.response.type)));
+  if (!chosen) return false;
+  const pendingMax = Math.max(0, ...pending.map(c =>
+    Math.max(0, ...c.acts.map(claimPriority))));
+  return chosen > pendingMax;
+}
 function resolveClaims(room) {
   const g = room.game;
   if (!g.claims) return;
   const entries = Object.entries(g.claims);
-  if (entries.some(([, c]) => !c.response)) return; // 等所有人回應
+  if (!canResolveClaimsEarly(g.claims)) return; // 等更高/同等優先權者回應
+  // 提前結算：未回應的低優先權者視為過（吃牌面板隨 claims 清除消失）
+  for (const [, c] of entries) if (!c.response) c.response = { type: 'pass', skipped: true };
   const { tile, from } = g.lastDiscard;
   const winners = entries.filter(([, c]) => c.response.type === 'win').map(([s]) => Number(s));
   const claims = g.claims;
@@ -796,11 +837,17 @@ function playerView(room, seat) {
       lastDiscard: g.lastDiscard,
       result: g.result,
       myClaims: null, canSelfWin: false, selfKongs: [],
+      myWaits: seat >= 0 ? tenpaiWaits(room, seat) : [], // 只算自己，不外洩他人
       claimKongRob: !!(g.lastDiscard && g.lastDiscard.kongRob),
       myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
     };
     if (seat >= 0 && g.claims && g.claims[seat] && !g.claims[seat].response) {
-      view.game.myClaims = { acts: g.claims[seat].acts, combos: g.claims[seat].combos, tile: g.lastDiscard.tile };
+      // 已有人選更高優先權（碰/槓壓吃、胡壓碰吃）時，不再顯示低優先權面板
+      const myMax = Math.max(0, ...g.claims[seat].acts.map(claimPriority));
+      const chosenMax = Math.max(0, ...Object.values(g.claims)
+        .filter(c => c.response).map(c => claimPriority(c.response.type)));
+      if (chosenMax <= myMax)
+        view.game.myClaims = { acts: g.claims[seat].acts, combos: g.claims[seat].combos, tile: g.lastDiscard.tile };
     }
     if (seat >= 0 && seat === g.current && g.turnPhase === 'discard' && room.phase === 'playing') {
       view.game.canSelfWin = !!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu);
@@ -994,4 +1041,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits };
