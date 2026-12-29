@@ -40,6 +40,23 @@ function buildWall() {
   return shuffle(w); // 144 張
 }
 const sortHand = h => h.sort((a, b) => a - b);
+
+/* ---------- 擲骰開門（台灣三顆骰子） ----------
+   莊家擲 3 顆骰子，總和 sum（3–18）：
+   1) 從莊家起依出牌順序（莊家算第 1 家）數 sum 家，數到的那家開他面前的牌牆。
+      即 offset=(sum-1)%4，openingSeat=(dealer+offset)%4：
+      sum 5/9/13/17 → 莊家自己；6/10/14/18 → 下家；3/7/11/15 → 對家；4/8/12/16 → 上家。
+   2) 從該家牌牆的右邊（以該玩家自己的右手邊為準）數 sum 墩，在那裡開門摸牌。
+      stack 為 1-based（右邊第 sum 墩），stackIndex=sum-1（0-based，供前端定位）。 */
+function openingForSum(dealer, sum) {
+  const offset = (sum - 1) % 4;
+  return { seat: (dealer + offset) % 4, stack: sum, stackIndex: sum - 1, sum };
+}
+function rollDice(dealer) {
+  const dice = [0, 0, 0].map(() => crypto.randomInt(6) + 1);
+  const sum = dice.reduce((a, b) => a + b, 0);
+  return { dice, opening: openingForSum(dealer, sum) };
+}
 function counts(hand) {
   const c = new Array(34).fill(0);
   for (const t of hand) if (t < 34) c[t]++;
@@ -188,6 +205,7 @@ function startGame(room) {
     discards: [[], [], [], []], flowers: [[], [], [], []],
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
+    dice: null, opening: null,
   };
   log(room, '抓位完成：' + room.players.map((p, i) => WINDS[i] + '家 ' + p.name).join('、') + '，東家莊');
   startHand(room);
@@ -211,6 +229,10 @@ function drawTile(room, seat) {
 
 function startHand(room) {
   const g = room.game;
+  // 莊家擲三顆骰子決定開門位置（每局重新擲）
+  const rolled = rollDice(g.dealer);
+  g.dice = rolled.dice;
+  g.opening = rolled.opening;
   g.wall = buildWall();
   g.hands = [[], [], [], []];
   g.melds = [[], [], [], []];
@@ -231,6 +253,8 @@ function startHand(room) {
   room.phase = 'playing';
   log(room, `${WINDS[g.windRound]}圈第${g.handNumber}局，莊家 ${room.players[g.dealer].name}` +
     (g.dealerStreak ? `（連${g.dealerStreak}）` : ''));
+  log(room, `莊家擲骰 ${g.dice.join('+')}=${g.opening.sum}，開${WINDS[(g.opening.seat - g.dealer + 4) % 4]}家` +
+    `（${room.players[g.opening.seat].name}）牌牆，右邊數 ${g.opening.stack} 墩開門`);
   maybeBotAct(room);
 }
 
@@ -539,6 +563,7 @@ function playerView(room, seat) {
     view.game = {
       dealer: g.dealer, dealerStreak: g.dealerStreak, windRound: g.windRound,
       handNumber: g.handNumber, scores: g.scores, wallCount: g.wall.length,
+      dice: g.dice, opening: g.opening,
       current: g.current, turnPhase: g.turnPhase,
       discards: g.discards, flowers: g.flowers, melds: g.melds,
       handCounts: g.hands.map(h => h.length),
@@ -729,4 +754,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice };
