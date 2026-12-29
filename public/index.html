@@ -30,7 +30,7 @@
   /* ===== 透視牌桌 ===== */
   #table { position:absolute; inset:0; display:none; }
   .felt { position:absolute; inset:0.5% 0.3% calc(var(--handH) + 0.5dvh); border-radius:18px;
-    clip-path:polygon(23% 0,77% 0,100% 100%,0 100%);
+    clip-path:polygon(19% 0,81% 0,100% 100%,0 100%);
     background:
       radial-gradient(ellipse at 50% 38%, #22a173 0%, #12805c 42%, #0a5c40 72%, #063f2c 100%);
     box-shadow: inset 0 0 0 6px #5a3a1e, inset 0 0 0 10px #8a5a2e, inset 0 0 90px #000a, 0 10px 40px #000c;
@@ -46,10 +46,10 @@
   .score { font-size:clamp(11px,2vmin,15px); font-weight:700; text-shadow:0 1px 3px #000; text-align:center; }
   .backs { display:flex; gap:1px; justify-content:center; }
   .backs.vert { flex-direction:column; align-items:center; }
-  .back { width:clamp(9px,1.9vmin,17px); height:clamp(14px,2.9vmin,26px); border-radius:3px;
+  .back { width:clamp(8px,1.5vmin,14px); height:clamp(12px,2.3vmin,21px); border-radius:3px;
     background:linear-gradient(160deg,#5b9bf0,#2456a8 60%,#173d7d); border:1px solid #dfe9f7;
     box-shadow:inset 0 0 0 1px #ffffff55, 0 2px 3px #0007; flex:none; }
-  .backs.vert .back { width:clamp(14px,2.9vmin,26px); height:clamp(9px,1.9vmin,17px); }
+  .backs.vert .back { width:clamp(11px,2.0vmin,19px); height:clamp(6px,1.05vmin,10px); }
   .melds { display:flex; gap:7px; justify-content:center; flex-wrap:wrap; }
   .meld { display:flex; gap:1px; }
   .flowers { display:flex; gap:1px; justify-content:center; }
@@ -57,43 +57,42 @@
 
   /* 四邊座位區 */
   #seatTop { top:8px; left:50%; transform:translateX(-50%); max-width:40vw; }
-  #seatLeft .pname{max-width:16vw} #seatRight .pname{max-width:16vw} #seatLeft { left:8px; top:44%; transform:translateY(-50%); max-width:16vw; }
-  #seatRight { right:8px; top:44%; transform:translateY(-50%); max-width:16vw; }
-  #seatBottom { left:50%; bottom:calc(var(--handH) + 1.2dvh); transform:translateX(-50%);
-    flex-direction:row; align-items:center; gap:10px; z-index:6; }
-  /* 副露（吃/碰/槓）：放大，放在各家左手邊（以該玩家視角） */
+  #seatLeft .pname{max-width:14vw} #seatRight .pname{max-width:14vw}
+  #seatLeft { left:7%; top:34%; transform:translate(-50%,-50%); max-width:15vw; z-index:5; }
+  #seatRight { right:7%; top:62%; transform:translate(50%,-50%); max-width:15vw; z-index:5; }
+  #seatBottom { left:50%; bottom:calc(var(--handH) + 2.4dvh); transform:translateX(-50%);
+    flex-direction:row; align-items:center; gap:10px; z-index:9; }
+  #seatBottom .pname { background:#000000b8; }
+  /* 副露（吃/碰/槓）：各家最左手邊，角落保留區互不重疊、不擋棄牌/手牌/名牌/牌牆。
+     不旋轉，邊界可預測；每區寬度容 3 組/列，5 組最多 2 列＋花牌 1 列。 */
   .meldbox { position:absolute; z-index:4; display:flex; flex-direction:column; gap:4px;
-    pointer-events:none; }
+    width:min(410px,23vw); pointer-events:none; }
   .meldbox .melds { justify-content:flex-start; }
-  .meldbox .flowers { justify-content:flex-start; }
-  /* 自己：左下、手牌上方 */
-  #myMelds { left:1.5%; bottom:calc(var(--handH) + 1.4dvh); z-index:6;
-    max-width:32vw; align-items:flex-start; }
+  .meldbox .flowers { justify-content:flex-start; flex-wrap:wrap; }
+  /* 自己：左下角、手牌上方，在上家副露區之下 */
+  #myMelds { left:8px; bottom:calc(var(--handH) + 6px); z-index:6; align-items:flex-start; }
   #myFlowers { display:none; }
-  /* 對家：他的左手邊 = 畫面右側，旋轉180度，牆內右上、不碰棄牌池 */
-  #meldTop { top:9dvh; right:20%; transform:rotate(180deg);
-    max-width:26vw; align-items:flex-start; }
-  /* 左家：他的左手邊 = 畫面下方，旋轉90度，牆外左側 */
-  #meldLeft { left:12%; top:60%; width:36dvh; max-width:36dvh;
-    transform:translate(-50%,-50%) rotate(90deg); align-items:center; }
-  #meldLeft .melds, #meldLeft .flowers { justify-content:center; }
-  /* 右家：他的左手邊 = 畫面上方，旋轉-90度，牆外右側 */
-  #meldRight { right:12%; top:34%; width:36dvh; max-width:36dvh;
-    transform:translate(50%,-50%) rotate(-90deg); align-items:center; }
-  #meldRight .melds, #meldRight .flowers { justify-content:center; }
+  /* 對家：他的最左手邊 = 畫面右上，名牌/工具列之下、右家副露區之上 */
+  #meldTop { top:9dvh; right:8px; align-items:flex-end; }
+  #meldTop .melds, #meldTop .flowers { justify-content:flex-end; }
+  /* 上家（左家）：他的最左手邊 = 畫面左下側，沿左邊、在自己副露區之上 */
+  #meldLeft { left:8px; top:49dvh; align-items:flex-start; }
+  /* 下家（右家）：他的最左手邊 = 畫面右上側，對家副露區之下、自己名牌之上 */
+  #meldRight { right:8px; top:29dvh; align-items:flex-end; }
+  #meldRight .melds, #meldRight .flowers { justify-content:flex-end; }
 
   /* 牌牆：等比例 SVG 方環（meet 不拉伸，置中於桌面上方） */
   #wallSvg { position:absolute; left:50%; top:0; transform:translateX(-50%);
-    width:99vw; height:calc(100dvh - var(--handH) * 0.45);
+    width:86vw; height:calc(100dvh - var(--handH) - 4dvh);
     z-index:2; pointer-events:none; }
 
   /* 棄牌池：牆內、各家面前、朝向該玩家 */
   .pool { position:absolute; z-index:4; display:grid; grid-template-columns:repeat(6,auto);
     gap:2px; justify-content:center; align-content:start; pointer-events:none; }
-  #poolBottom { bottom:calc(var(--handH) + 13dvh); left:50%; transform:translateX(-50%); }
-  #poolTop { top:16%; left:50%; transform:translateX(-50%) rotate(180deg); }
-  #poolLeft { left:31%; top:42%; transform:translate(-50%,-50%) rotate(90deg); }
-  #poolRight { right:31%; top:42%; transform:translate(50%,-50%) rotate(-90deg); }
+  #poolBottom { bottom:calc(var(--handH) + 15dvh); left:50%; transform:translateX(-50%); }
+  #poolTop { top:17dvh; left:50%; transform:translateX(-50%) rotate(180deg); }
+  #poolLeft { left:36%; top:42%; transform:translate(-50%,-50%) rotate(90deg); }
+  #poolRight { right:36%; top:42%; transform:translate(50%,-50%) rotate(-90deg); }
 
   /* 牌面 */
   .tile { background:linear-gradient(180deg,#fffdf4,#f0e9d2); border-radius:11%;
@@ -101,12 +100,12 @@
     display:flex; align-items:center; justify-content:center; flex:none; }
   .tile svg { width:94%; height:94%; display:block; }
   .tile.pool-tile { width:5.0vmin; height:7.1vmin; }
-  .tile.meld-tile { width:5.8vmin; height:8.2vmin; }
-  .tile.flower-tile { width:3.8vmin; height:5.4vmin; outline:2px solid #ffcf3f66; }
+  .tile.meld-tile { width:4.0vmin; height:5.8vmin; }
+  .tile.flower-tile { width:3.4vmin; height:4.9vmin; outline:2px solid #ffcf3f66; }
   .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; box-shadow:0 0 14px #ffcf3f; }
 
   /* 自己手牌：盡量大、滿寬 */
-  :root { --handW: min(calc((100vw - 30px) / 17.7), 12.6dvh); --handH: calc(var(--handW) * 1.45); }
+  :root { --handW: min(calc((100vw - 30px) / 17.7), 10.2dvh); --handH: calc(var(--handW) * 1.45); }
   #myHand { position:absolute; left:50%; bottom:.4dvh; transform:translateX(-50%); z-index:7;
     display:flex; gap:2px; justify-content:center; align-items:flex-end; width:100vw; padding:0 6px; }
   .tile.hand-tile { width:var(--handW); height:var(--handH); cursor:pointer;
@@ -161,7 +160,7 @@
     :root { --handW: min(calc((100vw - 24px) / 17.7), 11dvh); }
     #poolLeft { left:26%; } #poolRight { right:26%; }
     .tile.pool-tile { width:4.2vmin; height:6.0vmin; }
-    .tile.meld-tile { width:4.6vmin; height:6.5vmin; }
+    .tile.meld-tile { width:3.6vmin; height:5.2vmin; }
   }
 </style>
 </head>
@@ -470,7 +469,7 @@ function renderWalls(wallCount, opening){
   // 必有一家面前整段被抓完。牆尾（補花端）在開門前一墩，金邊標示。
   // stacks 順序：上(左->右) 右(上->下) 下(右->左) 左(下->上)，
   // 每邊第 0 墩 = 該玩家右手邊角落，opening.stackIndex 直接對應。
-  const TL=[285,52],TR=[715,52],BR=[965,552],BL=[35,552];
+  const TL=[270,70],TR=[730,70],BR=[820,500],BL=[180,500];
   const sides=[
     {a:TL,b:TR},              // 上：左->右（對家右手邊在左）
     {a:TR,b:BR},              // 右：上->下（右家右手邊在上）
@@ -485,10 +484,11 @@ function renderWalls(wallCount, opening){
     for(let i=0;i<18;i++){
       const t=(i+0.5)/18;
       const cx=sd.a[0]+dx*t, cy=sd.a[1]+dy*t;
-      // 透視：越靠近畫面下方墩越大；同一邊內尺寸一致、旋轉對齊邊線
-      const scale=0.82+0.34*(cy/600);
-      const ar=(($('wallSvg').clientWidth||1000)/1000)/(($('wallSvg').clientHeight||600)/600);
-      const w=slot*0.94*scale, h=w*Math.max(ar,0.8)/1.35;
+      // 溫和透視：上墩約下墩 0.73 倍，左右邊厚度由上而下漸增；
+      // 沿邊長度以 slot 為準，不再用長寬比補償把斜邊墩撐大。
+      const horiz=(side===0||side===2);
+      const w=slot*(side===0?1.0:0.94);
+      const h=horiz ? w*0.5 : 14+5*((cy-70)/430);
       stacks.push({cx,cy,w,h,ang,side});
     }
   });
@@ -510,7 +510,7 @@ function renderWalls(wallCount, opening){
     const stroke=i===tail?'#ffcf3f':'#10294f', sw=i===tail?3.4:1.8;
     const x=st.cx-st.w/2, y=st.cy-st.h/2;
     // 往環外偏移方向（離中心）
-    const ox=(st.cx-500)/500*6, oy=(st.cy-300)/300*6;
+    const ox=(st.cx-500)/500*4, oy=(st.cy-285)/285*4;
     h+=`<g transform="rotate(${st.ang.toFixed(1)} ${st.cx.toFixed(1)} ${st.cy.toFixed(1)})">`;
     // 下層牌（深藍）+ 白色側邊 + 上層藍背
     h+=`<rect x="${(x+ox).toFixed(1)}" y="${(y+oy).toFixed(1)}" width="${st.w.toFixed(1)}" height="${st.h.toFixed(1)}" rx="4" fill="#14356e" stroke="${stroke}" stroke-width="${sw}"/>`;
