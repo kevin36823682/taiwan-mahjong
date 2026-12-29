@@ -524,9 +524,9 @@
       <button id="muteBtn" class="secondary" style="display:none">🔇 靜音</button>
       <select id="callVoiceSelect" title="麻將喊牌聲音">
         <option value="female">👩 女聲</option>
-        <option value="lively">🌸 活潑女聲</option>
+        <option value="lively">🌸 清新女聲</option>
         <option value="male">👨 男聲</option>
-        <option value="deep">🕶️ 低沉男聲</option>
+        <option value="deep">🕶️ 沉穩男聲</option>
         <option value="off">🔇 喊牌關</option>
       </select>
       <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
@@ -691,10 +691,10 @@ let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | livel
 if(!['female','lively','male','deep','off'].includes(callVoice)) callVoice='female';
 /* 喊牌聲音變化：都用裝置內建中文語音（優先 zh-TW 台灣腔），只調音高/語速，不用錄音 */
 const CALL_VOICE_STYLES={
-  female:{pitch:1.15,rate:1.15,male:false},  // 女聲
-  lively:{pitch:1.5, rate:1.35,male:false},  // 活潑女聲：音高較高、語速較快
-  male:  {pitch:0.7, rate:1.05,male:true},   // 男聲
-  deep:  {pitch:0.5, rate:0.9, male:true},   // 低沉男聲：音高較低、語速較慢
+  female:{pitch:1.05,rate:1.05,male:false},  // 女聲：接近原音
+  lively:{pitch:1.1, rate:1.08,male:false},  // 清新女聲：音高略高
+  male:  {pitch:0.75,rate:1.0,male:true},    // 男聲：音高降低，更像男生
+  deep:  {pitch:0.65,rate:0.95,male:true},   // 沉穩男聲：音高更低、語速略慢
 };
 let ttsVoices=[];
 function refreshTtsVoices(){ try{ ttsVoices=speechSynthesis.getVoices()||[]; }catch(e){} }
