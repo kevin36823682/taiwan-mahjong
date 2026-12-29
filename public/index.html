@@ -58,7 +58,7 @@
   .pname.turn { background:#f5b301; color:#3a2a00; border-color:#ffe27a;
     box-shadow:0 0 22px #f5b301cc; }
   .pname.speaking { outline:3px solid #2ee66b; outline-offset:1px; box-shadow:0 0 16px #2ee66baa; }
-  .pname.offline { opacity:.55; filter:grayscale(.85); background:#3a3a3acc; color:#ddd; }
+  .pname.offline { opacity:.75; background:#3a3a3acc; color:#ddd; } /* 莊徽章不灰階，斷線也看得見莊家 */
   .pname .offline-tag { color:#ff6b6b; font-weight:900; }
   #seatBottom .pname.offline { background:#3a3a3ae6; }
   #toolbarPanel select { width:100%; padding:8px 10px; font-size:14px; border-radius:9px;
@@ -66,7 +66,12 @@
   #toolbarPanel select option { color:#111; }
   #micBtn.on { background:#178a4c; color:#fff; }
   #muteBtn.muted { background:#d92b2b; color:#fff; }
-  .pname .dealer { color:#ff6b6b; } .pname.turn .dealer { color:#c40000; }
+  .pname .dealer-badge { flex:none; display:inline-flex; align-items:center; justify-content:center;
+    min-width:1.9em; height:1.9em; padding:0 .35em; border-radius:50%;
+    background:#c40000; color:#fff; font-size:1.25em; font-weight:900; line-height:1;
+    border:2px solid #ffd7d7; box-shadow:0 0 10px #c40000aa; }
+  .pname.turn .dealer-badge, .pname.offline .dealer-badge { background:#c40000; color:#fff; }
+  .pname .pname-text { overflow:hidden; text-overflow:ellipsis; }
   .score { font-size:clamp(11px,2vmin,15px); font-weight:700; text-shadow:0 1px 3px #000; text-align:center; }
   .backs { display:flex; gap:1px; justify-content:center; }
   .backs.vert { flex-direction:column; align-items:center; }
@@ -215,7 +220,7 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 3px #000; }
 
   /* 右上角選單（開闔式）：平常只留「☰ 設定」小按鈕，不擋牌桌；
-     點開才在按鈕下方展開面板，開闔狀態記在瀏覽器。房間代碼在左上角，永遠顯示。 */
+     點開才在按鈕下方展開面板；每次載入／進房間預設收合，不記住展開狀態。房間代碼在左上角，永遠顯示。 */
   #toolbar { position:absolute; top:6px; right:6px; display:flex; flex-direction:column;
     align-items:flex-end; gap:6px; z-index:30; max-width:calc(100vw - 12px); }
   #toolbar button { padding:8px 12px; font-size:14px; border-radius:9px; }
@@ -632,7 +637,7 @@ function tileEl(t, cls, extra){
 /* ===== 狀態 ===== */
 let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
-let lastMijiSeq=null, mijiBannerTimer=null; // null=尚未建立基準（重連不重播舊宣告）
+let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | male | off
 let ttsVoices=[];
@@ -690,6 +695,7 @@ function enterRoom(data){
   $('roomCodeBox').style.display='block';
   $('toolbar').style.display='flex';
   $('roomCodeText').textContent=code;
+  menuOpen=false; syncMenu();
   lastHash='';
   applyView(data.view);
 }
@@ -764,9 +770,10 @@ $('callVoiceSelect').onchange=()=>{
   if(callVoice==='off'){ if(window.speechSynthesis) speechSynthesis.cancel(); }
   else speak(callVoice==='male'?'男聲':'女聲');
 };
-/* 右上角開闔式選單：預設收合（只留「☰ 設定」不擋牌桌），
-   點按展開／收合，狀態記在瀏覽器；房間代碼不受影響、永遠顯示。 */
-let menuOpen=localStorage.getItem('mj_menu_open')==='open';
+/* 右上角開闔式選單：每次載入／進房間預設收合（只留「☰ 設定」不擋牌桌），
+   點按展開／收合，不記住展開狀態；房間代碼不受影響、永遠顯示。 */
+localStorage.removeItem('mj_menu_open');
+let menuOpen=false;
 function syncMenu(){
   $('toolbar').classList.toggle('open',menuOpen);
   $('menuBtn').setAttribute('aria-expanded',String(menuOpen));
@@ -775,7 +782,6 @@ function syncMenu(){
 }
 $('menuBtn').onclick=()=>{
   menuOpen=!menuOpen;
-  localStorage.setItem('mj_menu_open',menuOpen?'open':'closed');
   syncMenu();
 };
 
@@ -805,7 +811,7 @@ const RULES_HTML=`
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
     <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 4 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
-    <li><b>斷線顯示</b>：真人玩家超過 8 秒沒連線，名牌會變灰並顯示「🔴斷線」；重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
+    <li><b>斷線顯示</b>：真人玩家滑掉畫面／切到背景會立即顯示斷線（名牌變灰「🔴斷線」），或超過 8 秒沒連線也視為斷線；回到前景重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
   </ul>
   <h3>食替</h3>
   <ul>
@@ -1208,6 +1214,7 @@ async function connectToPeers(presence){
   }
 }
 async function pollSignals(){
+  if(document.hidden) return; // 背景停語音輪詢，避免把斷線玩家誤判在線
   if(!voiceJoined || !code || !token) return;
   try{
     const r=await signalApi({action:'poll',since:signalSince,muted:micMuted});
@@ -1263,6 +1270,7 @@ $('muteBtn').onclick=()=>{
   if(voiceJoined) signalApi({action:'presence',muted:micMuted,since:signalSince}).catch(()=>{});
 };
 window.addEventListener('beforeunload',()=>{
+  if(code && token && typeof sendPresence==='function') sendPresence(false,true);
   if(voiceJoined && code && token){
     try{ navigator.sendBeacon('/api/signal',new Blob(
       [JSON.stringify({code,token,action:'leave'})],{type:'application/json'})); }catch(e){}
@@ -1288,10 +1296,11 @@ function nameplateHTML(seat){
   const vIcon=p.bot?' 🤖':(vInfo?(vInfo.muted?' 🔇':' 🎤'):'');
   const isMiji=!!(g.miji&&g.miji[seat]);
   const offline=!p.bot && p.online===false;
-  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}${isMiji?' miji':''}${offline?' offline':''}" data-seat="${seat}">${wind} ${escapeHtml(p.name)}${vIcon}`+
+  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}${isMiji?' miji':''}${offline?' offline':''}" data-seat="${seat}" style="display:inline-flex;align-items:center;gap:6px">`+
+    (seat===g.dealer?`<span class="dealer-badge" title="莊家">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
+    `<span class="pname-text">${wind} ${escapeHtml(p.name)}${vIcon}</span>`+
     (offline?' <span class="offline-tag">🔴斷線</span>':'')+
-    (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
-    `　${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`+
+    `<span>${g.scores[seat]>0?'+':''}${g.scores[seat]}</span></div>`+
     (isMiji?'<div class="miji-badge">🔒 咪機聽牌中</div>':'');
 }
 function backsHTML(seat, vert){
@@ -1517,7 +1526,7 @@ function render(){
     : '';
   $('centerInfo').innerHTML=
     `${WINDS[g.windRound]}圈 第${g.handNumber}局｜底/台 ${view.settings.base}/${view.settings.tai}`+
-    `${view.settings.ligu?'｜哩咕哩咕':''}<br>牌牆剩 ${g.wallCount} 張`+
+    `${view.settings.ligu?'｜哩咕哩咕':''}｜莊家 <b style="color:#ff8a8a">${escapeHtml(view.players[g.dealer].name)}${g.dealerStreak?'（連'+g.dealerStreak+'）':''}</b><br>牌牆剩 ${g.wallCount} 張`+
     (view.phase==='playing'?`｜輪到 ${escapeHtml(view.players[g.current].name)}`:'')+diceHtml;
   $('log').textContent=view.log.length?view.log[view.log.length-1]:'';
   updateTimerBadge();
@@ -1532,15 +1541,13 @@ function render(){
     setTimeout(()=>{ b.style.display='none'; },5000);
   }
   renderActions();
-  // 語音：棄牌唸牌名；吃/碰只唸吃/碰
-  const meldTotal=g.melds.reduce((s,m)=>s+m.length,0);
-  if(meldTotal>lastMeldCount){
-    const lastLog=view.log[view.log.length-1]||'';
-    if(lastLog.includes(' 碰 ')) speak('碰');
-    else if(lastLog.includes(' 吃 ')) speak('吃');
-    else if(lastLog.includes(' 槓 ')||lastLog.includes('明槓')||lastLog.includes('暗槓')||lastLog.includes('補槓')) speak('槓');
+  // 喊牌：伺服器 callEvent 序號觸發（吃/碰/槓，含自己與他家；明槓/補槓/暗槓統一喊「槓」；
+  // 補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷）
+  if(!g.callEvent && lastCallSeq===null) lastCallSeq=0;
+  if(g.callEvent){
+    if(lastCallSeq===null) lastCallSeq=g.callEvent.seq;
+    else if(g.callEvent.seq!==lastCallSeq){ lastCallSeq=g.callEvent.seq; speak(g.callEvent.text); }
   }
-  lastMeldCount=meldTotal;
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
     if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
@@ -1952,8 +1959,27 @@ function hideRenderError(){
   const b=$('renderError');
   if(b) b.style.display='none';
 }
-async function poll(){
+let presenceSeq=0;
+function sendPresence(online,useBeacon){
   if(!code||!token) return;
+  const payload=JSON.stringify({code,token,online,seq:++presenceSeq});
+  if(useBeacon && navigator.sendBeacon){
+    try{ if(navigator.sendBeacon('/api/presence',new Blob([payload],{type:'application/json'}))) return; }catch(e){}
+  }
+  try{ fetch('/api/presence',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:payload,keepalive:true}).catch(()=>{}); }catch(e){}
+}
+// 手機滑掉/切背景：立即 beacon 標記斷線（不等 8 秒心跳逾時）；
+// 背景期間 poll() 會停，避免背景輪詢把 explicitOffline 又清掉。
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) sendPresence(false,true);
+  else { sendPresence(true,false); poll(); }
+});
+window.addEventListener('pagehide',()=>sendPresence(false,true));
+document.addEventListener('freeze',()=>sendPresence(false,true));
+window.addEventListener('pageshow',()=>{ if(!document.hidden){ sendPresence(true,false); poll(); } });
+async function poll(){
+  if(!code||!token||document.hidden) return;
   try{
     const ctrl=new AbortController();
     const timer=setTimeout(()=>ctrl.abort(),4000); // 連線卡住時逾時重試，不讓畫面凍結
