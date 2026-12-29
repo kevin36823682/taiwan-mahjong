@@ -172,10 +172,19 @@ function selfWinBlocked(room, seat) {
   const g = room.game;
   return !!(g && g.openKongNoSelfWinSeat === seat);
 }
+/* 過水胡也鎖自摸：過胡後鎖定未解除前，自己摸到鎖定組內的牌
+   即使成胡也不能自摸，必須打牌（打牌即解除）。摸花補花、
+   暗槓、自己補槓會先解除鎖定，所以那些補摸自摸不受影響。 */
+function passWinSelfBlocked(room, seat) {
+  const g = room.game;
+  return !!(g && g.current === seat && g.drawnTile !== null &&
+    g.drawnTile !== undefined && isWinPassLocked(g, seat, g.drawnTile));
+}
 function canSelfWin(room, seat) {
   const g = room.game;
   return !!(g && room.phase === 'playing' && g.current === seat &&
     g.turnPhase === 'discard' && !selfWinBlocked(room, seat) &&
+    !passWinSelfBlocked(room, seat) &&
     isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu));
 }
 /* 打牌聽牌提示（只算自己）：自己回合摸入後（17-3*副露張），
@@ -774,7 +783,8 @@ function recordPongPasses(g, entries, tile) {
    當下整組聽牌（例如聽2/5/8萬過5萬，2/5/8萬全鎖）在解除前
    都不能再胡（含搶槓）；鎖定集合在過胡當下固定，手牌之後
    改變不增減。自己打牌、摸花補花、暗槓、自己補槓可解除
-   （明槓不解除）。只限制胡別人的牌，自摸不受影響。
+   （明槓不解除）。胡別人的牌、搶槓、自己摸到鎖定牌自摸
+   都不行，必須打牌解除。
    電腦宣告同樣只用產生的 acts。 */
 function winPassLocks(g) {
   if (!Array.isArray(g.winPassLocks) || g.winPassLocks.length !== 4)
@@ -1395,7 +1405,7 @@ function playerView(room, seat, now = Date.now()) {
       result: g.result,
       myEndStage: room.phase === 'gameEnd' && seat >= 0 && g.endSummaryViewed && g.endSummaryViewed[seat] ? 'summary' : 'settlement',
       endSummaryViewed: g.endSummaryViewed ? g.endSummaryViewed.slice() : [false,false,false,false],
-      myClaims: null, canSelfWin: false, mySelfWinBlocked: false, selfKongs: [],
+      myClaims: null, canSelfWin: false, mySelfWinBlocked: false, myPassWinSelfBlocked: false, selfKongs: [],
       myWaits: seat >= 0 ? tenpaiWaits(room, seat) : [], // 只算自己，不外洩他人
       myDiscardHints: seat >= 0 ? discardTenpaiHints(room, seat) : [], // 只算自己回合
       claimKongRob: !!(g.lastDiscard && g.lastDiscard.kongRob),
@@ -1418,6 +1428,8 @@ function playerView(room, seat, now = Date.now()) {
     if (seat >= 0 && seat === g.current && g.turnPhase === 'discard' && room.phase === 'playing') {
       view.game.canSelfWin = canSelfWin(room, seat);
       view.game.mySelfWinBlocked = selfWinBlocked(room, seat) &&
+        !!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu);
+      view.game.myPassWinSelfBlocked = passWinSelfBlocked(room, seat) &&
         !!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu);
       view.game.selfKongs = selfKongOptions(room, seat);
     }
@@ -1523,6 +1535,9 @@ function handleAction(room, seat, body) {
     if (selfWinBlocked(room, seat) &&
         isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu))
       return { error: '明槓前已聽牌，本次補摸不能自摸，請打牌' };
+    if (passWinSelfBlocked(room, seat) &&
+        isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu))
+      return { error: '過水胡鎖定中，摸到鎖定牌也不能自摸，請打牌解除' };
     if (!canSelfWin(room, seat))
       return { error: '尚未聽牌胡牌' };
     settleWin(room, [{ seat, selfDraw: true, ctx: selfDrawContext(room, seat) }]);
@@ -1682,4 +1697,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS };
+module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS };
