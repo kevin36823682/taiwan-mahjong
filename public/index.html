@@ -202,11 +202,43 @@
     align-items:center; justify-content:center; padding:14px; }
   .overlay .card { max-height:92dvh; overflow:auto; }
   .result-line { line-height:1.7; font-size:16px; }
+  /* 結算視窗：依視窗寬度放大，胡家全部牌（副露+手牌+胡牌張）一列完整顯示，
+     牌寬依總張數自動縮放，絕不左右截斷、不出現橫向捲軸 */
+  .overlay .card.result-card { width:min(1180px,97vw); max-height:96dvh;
+    overflow-y:auto; overflow-x:hidden; padding:14px 16px; gap:8px; }
+  .result-card .result-line { line-height:1.45; font-size:clamp(13px,2.2vmin,16px); }
+  .result-melds { display:flex; flex-wrap:nowrap; justify-content:center; align-items:flex-end;
+    gap:clamp(4px,1vw,12px); width:100%; max-width:100%; }
+  .result-melds .meld { flex:none; }
+  .result-melds .tile.meld-tile {
+    width:min(56px, calc((min(1180px,97vw) - 150px) / var(--rt-count,17)));
+    height:auto; aspect-ratio:48/69; }
+  .result-melds .tile.winning-tile { margin-left:clamp(5px,1.2vw,14px); }
+  .result-scores { display:flex; flex-wrap:wrap; gap:4px 22px; justify-content:center; }
+  .result-card > button { position:sticky; bottom:0; flex:none; }
   #grabBanner { position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); z-index:60;
     background:#000000cc; border:2px solid #ffcf3f; border-radius:16px; padding:18px 28px;
     color:#fff; text-align:center; font-size:clamp(17px,3.2vmin,26px); line-height:1.7;
     display:none; pointer-events:none; box-shadow:0 8px 32px #000a; }
   #grabBanner b { color:#ffcf3f; }
+  /* 咪機宣告：大橫幅 + 名牌旁醒目徽章（整局持續顯示） */
+  #mijiBanner { position:fixed; left:50%; top:30%; transform:translate(-50%,-50%) scale(1); z-index:70;
+    background:linear-gradient(160deg,#7b2ff7,#4a148c); border:3px solid #ffcf3f; border-radius:20px;
+    padding:22px 44px; color:#fff; text-align:center; pointer-events:none;
+    font-size:clamp(26px,5.5vmin,48px); font-weight:900; letter-spacing:2px; line-height:1.35;
+    display:none; box-shadow:0 12px 44px #000c, 0 0 34px #7b2ff799; text-shadow:0 2px 6px #0009; }
+  #mijiBanner small { display:block; font-size:.48em; font-weight:800; color:#ffe27a; letter-spacing:4px; }
+  #mijiBanner.show { display:block; animation:mijiPop .35s ease-out; }
+  @keyframes mijiPop { 0%{transform:translate(-50%,-50%) scale(.6);opacity:0}
+    60%{transform:translate(-50%,-50%) scale(1.08);opacity:1}
+    100%{transform:translate(-50%,-50%) scale(1);opacity:1} }
+  .miji-badge { display:inline-block; background:linear-gradient(160deg,#7b2ff7,#4a148c); color:#fff;
+    border:2px solid #ffcf3f; border-radius:99px; padding:3px 14px; white-space:nowrap;
+    font-size:clamp(14px,2.6vmin,20px); font-weight:900; letter-spacing:1px;
+    box-shadow:0 3px 12px #000a, 0 0 16px #7b2ff788; animation:mijiPulse 1.6s ease-in-out infinite; }
+  @keyframes mijiPulse { 0%,100%{box-shadow:0 3px 12px #000a,0 0 10px #7b2ff766}
+    50%{box-shadow:0 3px 12px #000a,0 0 24px #b388ffcc} }
+  .pname.miji { outline:3px solid #b388ff; outline-offset:1px; }
   .tai-tag { background:#ffffff22; border-radius:8px; padding:2px 8px; margin:2px;
     display:inline-block; font-size:14px; }
   /* 較窄的橫向螢幕（如 1920x1080）：牌略縮、棄牌池外移，避免與副露/中央重疊 */
@@ -290,6 +322,7 @@
     <div id="myHand"></div>
   </div>
   <div id="grabBanner"></div>
+  <div id="mijiBanner" role="alert"></div>
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
   <div id="toolbar" style="display:none">
     <button id="micBtn" class="secondary" title="與同桌真人玩家語音對話（需允許麥克風；少數嚴格網路可能連不上）">🎤 語音對話</button>
@@ -430,6 +463,7 @@ function tileEl(t, cls, extra){
 /* ===== 狀態 ===== */
 let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
+let lastMijiSeq=null, mijiBannerTimer=null; // null=尚未建立基準（重連不重播舊宣告）
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | male | off
 let ttsVoices=[];
 function refreshTtsVoices(){ try{ ttsVoices=speechSynthesis.getVoices()||[]; }catch(e){} }
@@ -740,10 +774,11 @@ function nameplateHTML(seat){
   const isTurn=g.current===seat && view.phase==='playing';
   const vInfo=view.voice&&view.voice[seat];
   const vIcon=p.bot?' 🤖':(vInfo?(vInfo.muted?' 🔇':' 🎤'):'');
-  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}" data-seat="${seat}">${wind} ${escapeHtml(p.name)}${vIcon}`+
+  const isMiji=!!(g.miji&&g.miji[seat]);
+  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}${isMiji?' miji':''}" data-seat="${seat}">${wind} ${escapeHtml(p.name)}${vIcon}`+
     (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
-    ((g.miji&&g.miji[seat])?' <span style="color:#ffcf3f">咪機</span>':'')+
-    `　${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`;
+    `　${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`+
+    (isMiji?'<div class="miji-badge">🔒 咪機聽牌中</div>':'');
 }
 function backsHTML(seat, vert){
   const g=view.game;
@@ -958,7 +993,7 @@ function render(){
   $('log').textContent=view.log.length?view.log[view.log.length-1]:'';
   // 抓位結果：開局顯示約 5 秒（座位整場固定，東家莊；門風另由骰子決定）
   if(view.phase==='playing' && g.handNumber===1 && g.grabId && shownGrabId!==g.grabId){
-    shownGrabId=g.grabId;
+    shownGrabId=g.grabId; lastMijiSeq=g.mijiEvent?g.mijiEvent.seq:0; // 新對局重置咪機事件基準
     const b=$('grabBanner');
     b.innerHTML='<b>抓位結果</b><br>'+view.players.map((p,i)=>
       `${WINDS[g.grabSeats?g.grabSeats[i]:i]}家 ${escapeHtml(p.name)}${i===g.dealer?'（莊）':''}`).join('　')+
@@ -980,10 +1015,27 @@ function render(){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
     if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
   }
+  // 咪機宣告事件：大橫幅 + 喊「咪機」（喊牌關時 speak 會自動跳過）
+  let mijiJustDeclared=false;
+  if(!g.mijiEvent && lastMijiSeq===null) lastMijiSeq=0; // 開局先建立基準
+  if(g.mijiEvent){
+    if(lastMijiSeq===null){ lastMijiSeq=g.mijiEvent.seq; }
+    else if(g.mijiEvent.seq!==lastMijiSeq){
+      lastMijiSeq=g.mijiEvent.seq; mijiJustDeclared=true;
+      const b=$('mijiBanner');
+      b.innerHTML='🔒 '+escapeHtml(g.mijiEvent.name)+' 咪機！<small>聽牌中・胡牌 +8 台</small>';
+      b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+      clearTimeout(mijiBannerTimer);
+      mijiBannerTimer=setTimeout(()=>b.classList.remove('show'),3200);
+    }
+  }
   if(g.lastDiscard){
     const key=g.handNumber+'-'+g.discards.flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
-    if(key!==lastSpokenKey){ lastSpokenKey=key; speak(TILE_NAMES[g.lastDiscard.tile]); beep(440,.07,'triangle'); }
+    if(key!==lastSpokenKey){ lastSpokenKey=key;
+      if(!mijiJustDeclared) speak(TILE_NAMES[g.lastDiscard.tile]); // 咪機喊聲優先，不被牌名蓋掉
+      beep(440,.07,'triangle'); }
   }
+  if(mijiJustDeclared) speak('咪機');
 }
 function canDiscard(){
   const g=view&&view.game;
@@ -1006,7 +1058,7 @@ function renderActions(){
     h+=`<button class="pass" onclick="claim('pass')">過</button>`;
   } else if(canDiscard()){
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
-    if(g.canDeclareMiji){
+    if(g.canDeclareMiji && !(g.melds[mySeat]||[]).length){ // 有副露非門清，不顯示咪機按鈕
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
       if(selectedTile!==null && hintTiles.includes(selectedTile))
         h+=`<button style="background:#7b2ff7;color:#fff" onclick="declareMiji(${selectedTile})">咪機打${TILE_NAMES[selectedTile]}（胡+8台）</button>`;
@@ -1039,6 +1091,7 @@ function renderLobby(){
   $('overlay').style.display='flex';
   const isHost=mySeat===view.hostSeat;
   const seats=view.players.map((p,i)=>p?`${i+1}. ${escapeHtml(p.name)}${i===view.hostSeat?'（桌主）':''}`:`${i+1}. 等待加入…（開始後電腦補位）`).join('<br>');
+  $('overlayCard').className='card';
   $('overlayCard').innerHTML=`
     <h2 style="margin:0;text-align:center">等待室</h2>
     <div style="text-align:center;font-size:20px">房間代碼 <b style="letter-spacing:3px;color:#ffcf3f">${view.code}</b></div>
@@ -1075,11 +1128,12 @@ function renderResult(){
       h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
         w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
         w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>'+
-        '<div class="melds">'+w.melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
+        '<div class="melds result-melds" style="--rt-count:'+(w.hand.length+w.melds.reduce((a,m)=>a+m.tiles.length,0))+'">'+
+        w.melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
         '<div class="meld">'+resultHandHTML(w)+'</div></div>';
     }
   }
-  h+='<div class="result-line">'+view.players.map((p,i)=>`${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}`).join('<br>')+'</div>';
+  h+='<div class="result-line result-scores">'+view.players.map((p,i)=>`<span>${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}</span>`).join('')+'</div>';
   if(view.phase==='handEnd'){
     h+= mySeat===view.hostSeat
       ? '<button id="nextBtn">下一局</button>'
@@ -1089,6 +1143,7 @@ function renderResult(){
       ? '<button id="againBtn">再開一局（重新抓位）</button>'
       : '<div class="hint">等待桌主決定是否再開…</div>';
   }
+  $('overlayCard').className='card result-card';
   $('overlayCard').innerHTML=h;
   const nb=$('nextBtn'); if(nb) nb.onclick=()=>act({type:'nextHand'});
   const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
