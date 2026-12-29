@@ -437,7 +437,7 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<'
 function nameplateHTML(seat){
   const g=view.game, p=view.players[seat];
   if(!p) return '<div class="pname">等待加入…</div>';
-  const wind=WINDS[(seat-g.dealer+4)%4];
+  const wind=WINDS[g.seatWinds?g.seatWinds[seat]:(seat-(g.opening?g.opening.seat:g.dealer)+4)%4];
   const isTurn=g.current===seat && view.phase==='playing';
   return `<div class="pname${isTurn?' turn':''}">${wind} ${escapeHtml(p.name)}${p.bot?' 🤖':''}`+
     (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
@@ -571,9 +571,12 @@ function render(){
   const rel=(g.current-mySeat+4)%4;
   $('turnArrow').style.transform='rotate('+[180,90,0,270][rel]+'deg)';
   $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
+  const myWind=g.seatWinds?g.seatWinds[mySeat]:(mySeat-(g.opening?g.opening.seat:g.dealer)+4)%4;
+  const myFlowers=[['春','梅'],['夏','蘭'],['秋','竹'],['冬','菊']][myWind];
   const diceHtml=(g.dice&&g.opening)
     ? `<br><span class="dice">${g.dice.map(diceSVG).join('')}</span>${g.dice.join('+')}=${g.opening.sum}`+
-      `｜開${WINDS[(g.opening.seat-g.dealer+4)%4]}家牆・右數${g.opening.stack}墩`
+      `｜開東家牆・右數${g.opening.stack}墩`+
+      `<br>你門風${WINDS[myWind]}・正花${myFlowers.join('/')}`
     : '';
   $('centerInfo').innerHTML=
     `${WINDS[g.windRound]}圈 第${g.handNumber}局｜底/台 ${view.settings.base}/${view.settings.tai}`+
