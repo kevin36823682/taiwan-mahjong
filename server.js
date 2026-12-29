@@ -119,7 +119,10 @@ function visibleCounts(room, seat, hand) {
   const visible = counts(hand);
   for (let s = 0; s < 4; s++) {
     for (const t of g.discards[s]) if (t < 34) visible[t]++;
-    for (const m of g.melds[s]) for (const t of m.tiles) if (t < 34) visible[t]++;
+    for (const m of g.melds[s]) {
+      if (s !== seat && m.type === 'ankan') continue; // 他人暗槓看不到，不扣剩餘張數以免洩漏
+      for (const t of m.tiles) if (t < 34) visible[t]++;
+    }
   }
   return visible;
 }
@@ -1279,6 +1282,15 @@ function handleSignal(room, seat, body) {
 }
 
 /* ---------- 玩家視角（不外洩他人暗牌） ---------- */
+/* 暗槓遮罩：牌局進行中，他人暗槓只給牌背（tiles=-1），不洩漏牌種；
+   自己暗槓可見；結算/牌局結束（非 playing）翻開顯示牌面。 */
+function maskedMelds(room, seat) {
+  const g = room.game;
+  return g.melds.map((melds, s) => melds.map(m =>
+    (room.phase === 'playing' && s !== seat && m.type === 'ankan')
+      ? { type: 'ankan', tiles: m.tiles.map(() => -1), from: s, concealed: true }
+      : m));
+}
 function playerView(room, seat) {
   const g = room.game;
   const view = {
@@ -1296,7 +1308,7 @@ function playerView(room, seat) {
       seatWinds: [0, 1, 2, 3].map(s => seatWindOf(g, s)),
       grabSeats: g.grabSeats, grabId: g.grabId,
       current: g.current, turnPhase: g.turnPhase,
-      discards: g.discards, flowers: g.flowers, melds: g.melds,
+      discards: g.discards, flowers: g.flowers, melds: maskedMelds(room, seat),
       handCounts: g.hands.map(h => h.length),
       myHand: seat >= 0 ? g.hands[seat].slice() : [],
       drawnTile: (seat === g.current && g.turnPhase === 'discard') ? g.drawnTile : null,
@@ -1556,4 +1568,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
+module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
