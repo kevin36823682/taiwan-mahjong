@@ -62,7 +62,7 @@ function rollDice(dealer) {
    依出牌順序輪轉南、西、北。例：莊家骰 14 點，開門家是下家（東），
    莊家是北，正花冬/菊、門風北風。圈風仍依 windRound，不受骰子影響。 */
 function seatWindOf(game, seat) {
-  const eastSeat = game.opening ? game.opening.seat : game.dealer;
+  const eastSeat = game.opening ? game.opening.seat : (game.dealer || 0);
   return (seat - eastSeat + 4) % 4; // 0東 1南 2西 3北
 }
 function counts(hand) {
@@ -123,11 +123,28 @@ function visibleCounts(room, seat, hand) {
   }
   return visible;
 }
+function hypotheticalWaitTai(room, seat, hand, tile) {
+  // 以目前莊家/連莊、門風、圈風、花、副露、咪機狀態試算胡這張的台數。
+  // tai = 胡別人打的牌（放槍）台數；taiSelf = 自摸台數（門清/自摸/平胡等會不同）。
+  // 海底/槓上/搶槓等時機台無法預知，不列入試算。
+  const g = room.game;
+  const winType = isWinning(hand.concat(tile), g.melds[seat].length, room.settings.ligu);
+  if (!winType) return { tai: 0, taiSelf: 0 };
+  const original = g.hands[seat];
+  try {
+    g.hands[seat] = hand.concat(tile);
+    return {
+      tai: calcTai(room, seat, winType, false, { tile }).total,
+      taiSelf: calcTai(room, seat, winType, true, { tile }).total,
+    };
+  } finally { g.hands[seat] = original; }
+}
 function waitsForHand(room, seat, hand, visible) {
   const waits = [];
   for (let t = 0; t < 34; t++) {
     if (isWinning(hand.concat(t), room.game.melds[seat].length, room.settings.ligu))
-      waits.push({ tile: t, remaining: Math.max(0, 4 - visible[t]) });
+      waits.push({ tile: t, remaining: Math.max(0, 4 - visible[t]),
+        ...hypotheticalWaitTai(room, seat, hand, t) });
   }
   return waits;
 }
@@ -172,7 +189,10 @@ function discardTenpaiHints(room, seat) {
   const visible = visibleCounts(room, seat, hand);
   const key = [seat, room.settings.ligu ? 1 : 0, g.melds[seat].length,
     hand.slice().sort((a, b) => a - b).join(','), visible.join(','),
-    forbidden.join(',')].join('|');
+    forbidden.join(','), g.dealer, g.dealerStreak || 0, g.windRound || 0,
+    g.opening ? g.opening.seat : '', (g.flowers && g.flowers[seat] || []).join(','),
+    g.miji && g.miji[seat] ? 1 : 0,
+    g.melds[seat].map(m => m.type + ':' + m.tiles.join('.')).join(';')].join('|');
   if (g._discardHintCache && g._discardHintCache.key === key)
     return g._discardHintCache.hints;
   const hints = [];
@@ -236,7 +256,7 @@ function isPinghu(room, seat, selfDraw, winTile) {
   const g = room.game;
   if (selfDraw) return false;
   if (g.melds[seat].some(m => m.type !== 'chow')) return false; // 副露須全為吃牌順子
-  if ((g.flowers[seat] || []).length) return false;
+  if (((g.flowers && g.flowers[seat]) || []).length) return false;
   const hand = g.hands[seat];
   if (hand.some(t => t >= 27)) return false;
   // 全順子+數牌將：逐一試將，剩下必須能全拆順子
@@ -353,7 +373,7 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
     if (waitTai) add(waitTai, 1); // 單吊/邊張/中洞，最多一種
   }
   if (g.miji && g.miji[seat]) add('咪機', 8); // 咪機胡牌+8台，未胡/流局不罰
-  if (seat === g.dealer) add(g.dealerStreak > 0 ? `莊家連${g.dealerStreak}拉${g.dealerStreak}` : '莊家', 1 + g.dealerStreak * 2);
+  if (seat === g.dealer) add((g.dealerStreak || 0) > 0 ? `莊家連${g.dealerStreak}拉${g.dealerStreak}` : '莊家', 1 + (g.dealerStreak || 0) * 2);
   const openMelds = melds.filter(m => m.type !== 'ankan');
   // 無天胡/地胡台：起手/首摸胡照正常算門清、自摸
   if (openMelds.length === 0) add('門清', 1);
@@ -362,7 +382,7 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
   if (!selfDraw && melds.length === 5) add('全求人', 2);
   // 花：正花每張 1 台；湊齊花槓（四季/四君子）每組只再加 1 台（兩組都齊各加 1）
   const seatWind = seatWindOf(g, seat);
-  const fl = g.flowers[seat];
+  const fl = (g.flowers && g.flowers[seat]) || [];
   let flowerTai = 0;
   for (const f of fl) {
     const idx = f - 34;
@@ -374,7 +394,7 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
   // 三元 / 風刻
   for (let t = 31; t <= 33; t++) if (c[t] >= 3) add(TILE_NAMES[t], 1);
   if (c[27 + seatWind] >= 3) add('門風', 1);
-  if (c[27 + g.windRound] >= 3) add('圈風', 1);
+  if (c[27 + (g.windRound || 0)] >= 3) add('圈風', 1);
   // 碰碰胡：全刻子（將除外，簡化判定：無順子可能 — 以手牌刻子結構檢查）
   if (winType === 'standard') {
     const hc = counts(hand);
@@ -1511,4 +1531,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
+module.exports = { server, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
