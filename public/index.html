@@ -470,7 +470,7 @@
         <button id="homeRecordsBtn" class="secondary">🏆 本機戰績</button>
       </div>
       <div class="err" id="homeErr"></div>
-      <div class="hint">開桌後把房間代碼給朋友，朋友開同一個網址輸入代碼即可加入。<br>
+      <div class="hint">開桌後在等待室按「分享連結」傳給朋友，朋友點連結就會自動帶入房號，輸入名字即可加入。<br>
       人數不足自動補電腦。建議按「全畫面」橫向遊玩。</div>
     </div>
   </div>
@@ -722,6 +722,7 @@ function settingsFromUI(){
 }
 function enterRoom(data){
   code=data.code; token=data.token; mySeat=data.seat;
+  clearRoomParam(); // 加入成功後清掉網址的 ?room=，重整不會誤入別桌
   localStorage.setItem('mj_code',code);
   localStorage.setItem('mj_token',token);
   $('home').style.display='none';
@@ -733,6 +734,25 @@ function enterRoom(data){
   lastHash='';
   applyView(data.view);
 }
+
+/* ===== 分享連結加入：?room=XXXXXX ===== */
+function parseRoomParam(search){
+  try{
+    const v=(new URLSearchParams(search||'').get('room')||'').trim().toUpperCase();
+    return /^[A-Z0-9]{6}$/.test(v)?v:'';
+  }catch(e){ return ''; }
+}
+function shareJoinUrl(origin,roomCode){
+  return String(origin||'').replace(/\/+$/,'')+'/?room='+encodeURIComponent(roomCode);
+}
+function clearRoomParam(){
+  try{
+    const u=new URL(location.href);
+    if(u.searchParams.has('room')){ u.searchParams.delete('room');
+      history.replaceState(null,'',u.pathname+(u.searchParams.toString()?'?'+u.searchParams.toString():'')+u.hash); }
+  }catch(e){}
+}
+const linkRoomCode=parseRoomParam(location.search);
 function playerName(){ return $('nameInput').value.trim().slice(0,12); }
 function syncNameButtons(){
   const ok=playerName().length>0 && playerName()!=='玩家';
@@ -742,8 +762,19 @@ function syncNameButtons(){
 $('nameInput').value=localStorage.getItem('mj_name')||'';
 $('nameInput').addEventListener('input',syncNameButtons);
 syncNameButtons();
+if(linkRoomCode){
+  $('joinCode').value=linkRoomCode;
+  const hasName=playerName()&&playerName()!=='玩家';
+  $('joinBtn').textContent='加入房間 '+linkRoomCode;
+  $('homeErr').style.color='#7be495';
+  $('homeErr').textContent=hasName?'已帶入房號 '+linkRoomCode+'，按「加入房間」即可入座':'已帶入房號 '+linkRoomCode+'，輸入名字後按 Enter 或「加入房間」';
+  setTimeout(()=>{ if(hasName) $('joinBtn').focus(); else $('nameInput').focus(); },50);
+}
+$('nameInput').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&linkRoomCode&&playerName()&&playerName()!=='玩家') $('joinBtn').click();
+});
 $('createBtn').onclick=async()=>{
-  $('homeErr').textContent='';
+  $('homeErr').textContent=''; $('homeErr').style.color='';
   if(!playerName()||playerName()==='玩家'){ $('homeErr').textContent='請先輸入你的名字，才能開桌遊玩'; $('nameInput').focus(); return; }
   try{
     const data=await api('/api/create',{name:playerName(),settings:settingsFromUI()});
@@ -752,7 +783,7 @@ $('createBtn').onclick=async()=>{
   }catch(e){ $('homeErr').textContent=e.message; }
 };
 $('joinBtn').onclick=async()=>{
-  $('homeErr').textContent='';
+  $('homeErr').textContent=''; $('homeErr').style.color='';
   if(!playerName()||playerName()==='玩家'){ $('homeErr').textContent='請先輸入你的名字，才能加入遊玩'; $('nameInput').focus(); return; }
   const c=$('joinCode').value.trim().toUpperCase();
   if(c.length!==6){ $('homeErr').textContent='請輸入 6 碼房間代碼'; return; }
@@ -841,7 +872,8 @@ const RULES_HTML=`
   <h3>吃、碰、槓、胡</h3>
   <ul>
     <li><b>吃牌</b>：只能吃上家打出的牌；副露中被吃的那張放在中間並以金框標示。</li>
-    <li><b>碰牌</b>：可碰任何一家打出的牌。<b>過水碰</b>：同一輪可碰卻沒碰的牌，在自己下次打牌前不能再碰同張；自己打出一張後解除。只限制碰，吃、槓、胡不受影響。</li>
+    <li><b>碰牌</b>：可碰任何一家打出的牌。<b>過水碰</b>：同一輪可碰卻沒碰的牌，在解除前不能再碰同張；自己打牌、摸花補花、暗槓、自己補槓可解除（明槓不解除）。只限制碰，吃、槓不受影響。</li>
+    <li><b>胡牌</b>：可胡任何一家打出的牌。<b>過水胡</b>：可胡卻沒胡（過／逾時／改選吃碰槓）時，當下整組聽牌在解除前都不能再胡（例如聽2/5/8萬過5萬，2/5/8萬都不能胡，含搶槓）；自己打牌、摸花補花、暗槓、自己補槓可解除（明槓不解除）。只限制胡別人的牌，自摸不受影響。</li>
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
     <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 6 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
@@ -1646,7 +1678,8 @@ function renderActions(){
     const c=g.myClaims;
     h+=`<span class="claim-label">${g.claimKongRob?'有人補槓，可搶槓':'有人打'}</span>`+tileEl(c.tile,'claim-tile');
     if(g.timer&&g.timer.kind==='claims') h+=`<span class="timer-count">${timerRemaining()} 秒</span>`;
-    if((g.myPongPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水碰：自己打牌前不能再碰這張</span>`;
+    if((g.myPongPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰這張</span>`;
+    if((g.myWinPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
     if(c.acts.includes('win')) h+=`<button class="win" onclick="claim('win')">胡</button>`;
     if(c.acts.includes('kong')) h+=`<button onclick="claim('kong')">槓</button>`;
     if(c.acts.includes('pong')) h+=`<button onclick="claim('pong')">碰</button>`;
@@ -1656,8 +1689,10 @@ function renderActions(){
       });
     }
     h+=`<button class="pass" onclick="claim('pass')">過</button>`;
-  } else if(view.phase==='playing' && g.turnPhase==='claims' && g.lastDiscard && !g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)){
-    h+=`<span class="claim-label">過水碰：自己打牌前不能再碰</span>`+tileEl(g.lastDiscard.tile,'claim-tile');
+  } else if(view.phase==='playing' && g.turnPhase==='claims' && g.lastDiscard && ((!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) || (g.myWinPassLocks||[]).includes(g.lastDiscard.tile))){
+    if(!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰</span>`;
+    if((g.myWinPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
+    h+=tileEl(g.lastDiscard.tile,'claim-tile');
   } else if(canDiscard()){
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
     if(g.mySelfWinBlocked) h+=`<span class="claim-label">明槓前已聽牌，本次補摸不能自摸，請打牌</span>`;
@@ -1704,10 +1739,23 @@ function renderLobby(){
   $('overlayCard').innerHTML=`
     <h2 style="margin:0;text-align:center">等待室</h2>
     <div style="text-align:center;font-size:20px">房間代碼 <b style="letter-spacing:3px;color:#ffcf3f">${view.code}</b></div>
-    <div class="hint">把代碼給朋友，朋友開同一個網址輸入代碼加入</div>
+    <div class="hint">按「分享連結」傳給朋友，朋友點連結自動帶入房號加入</div>
+    <button id="shareLinkBtn" class="secondary">🔗 分享連結（複製加入網址）</button>
+    <div class="hint" id="shareLinkMsg"></div>
     <div class="result-line">${seats}</div>
     <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}｜吃碰 ${view.settings.claimSeconds?view.settings.claimSeconds+' 秒':'不限'}｜出牌 ${view.settings.discardSeconds?view.settings.discardSeconds+' 秒':'不限'}</div>
     ${isHost?'<button id="startBtn">開始遊戲（抓位，空位補電腦）</button><button id="cancelRoomBtn" style="background:#d92b2b;color:#fff">取消開桌（解散房間）</button>':'<div class="hint">等待桌主開始…</div><button id="leaveRoomBtn" style="background:#d92b2b;color:#fff">離開房間</button>'}`;
+  $('shareLinkBtn').onclick=async()=>{
+    const url=shareJoinUrl(location.origin,view.code);
+    const msg=$('shareLinkMsg');
+    if(navigator.share){
+      try{ await navigator.share({title:'台灣16張麻將',text:'來打麻將！房間 '+view.code,url});
+        msg.textContent='已開啟分享，朋友點連結即可加入'; return;
+      }catch(e){ if(e&&e.name==='AbortError') return; /* 分享失敗改複製 */ }
+    }
+    try{ await navigator.clipboard.writeText(url); msg.textContent='✅ 連結已複製：'+url; }
+    catch(e){ msg.textContent=url; prompt('複製這個加入連結傳給朋友：',url); }
+  };
   const exitLobby=async(type,msg)=>{
     if(!confirm(msg)) return;
     await leaveVoice();
@@ -2044,7 +2092,7 @@ setInterval(poll,700);
 // 重連：有存的房間就自動回座位
 (async()=>{
   const c=localStorage.getItem('mj_code'), t=localStorage.getItem('mj_token');
-  if(c&&t){
+  if(c&&t&&(!linkRoomCode||linkRoomCode===c)){
     try{
       const data=await api('/api/join',{code:c,token:t});
       enterRoom(data);
