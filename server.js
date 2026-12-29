@@ -395,6 +395,12 @@ function chowForbidden(tile, combo) {
   if (combo.every(t => t > tile) && tile % 9 <= 5) out.push(tile + 3);
   return out;
 }
+/* 家規：明槓不能槓上家打出的牌。claimant 的上家是 (claimant + 3) % 4，
+   即 discarder === (claimant + 3) % 4（等同 claimant === (discarder + 1) % 4）時不可槓；
+   碰、胡不限來源，吃牌仍只限上家。電腦宣告同樣只用這裡產生的 acts。 */
+function canClaimKong(discarder, claimant) {
+  return claimant !== (discarder + 1) % 4;
+}
 function doDiscard(room, seat, tile) {
   const g = room.game;
   const idx = g.hands[seat].indexOf(tile);
@@ -419,7 +425,7 @@ function doDiscard(room, seat, tile) {
     const acts = [];
     if (isWinning(g.hands[s].concat(tile), g.melds[s].length, room.settings.ligu)) acts.push('win');
     const cnt = g.hands[s].filter(t => t === tile).length;
-    if (cnt >= 3) acts.push('kong');
+    if (cnt >= 3 && canClaimKong(seat, s)) acts.push('kong'); // 明槓不能槓上家
     if (cnt >= 2) acts.push('pong');
     if (s === (seat + 1) % 4 && tile < 27) {
       const h = g.hands[s];
@@ -1041,4 +1047,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, canClaimKong };
