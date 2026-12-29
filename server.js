@@ -170,22 +170,42 @@ function discardTenpaiHints(room, seat) {
   return hints;
 }
 
-/* 咪機：自己前 8 次摸打內（drawCounts<=8，莊家起手摸算第1次）、
-   自己回合打某張後聽牌時可宣告；宣告即打出該張，之後鎖牌：
-   自動摸打、不能吃碰槓（只能胡），胡牌+8台，未胡/流局不罰。 */
+/* 咪機：須門清（無任何吃/碰/槓副露，花牌不影響），自己前 8 次摸打內、自己回合打某張後嚴格聽牌時可宣告；
+   宣告即打出該張，之後鎖牌：自動摸打、不能吃碰槓（只能胡），
+   胡牌+8台，未胡/流局不罰。
+   資格審查：drawCounts 是各家自己的摸牌次數（莊家起手摸算第1次，
+   槓後補牌也算），不是全桌總棄牌數；但吃/碰後打牌沒有摸牌，
+   只看 drawCounts 會讓第 9 次以後自己的打牌仍可宣告，所以同時
+   要求這次是自己第 8 次以內的打牌（ownDiscardCounts<8）。
+   聽牌由 discardTenpaiHints 逐張試打後用 isWinning 嚴格判定。 */
 function canDeclareMiji(room, seat) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.current !== seat || g.turnPhase !== 'discard') return false;
   if (g.miji && g.miji[seat]) return false;
+  if ((g.melds[seat] || []).length) return false; // 有吃/碰/槓（含暗槓）副露非門清，不可咪機（花牌不算副露）
   if ((g.drawCounts[seat] || 0) > 8) return false;
+  const ownDiscards = Array.isArray(g.ownDiscardCounts)
+    ? (g.ownDiscardCounts[seat] || 0)
+    : (g.discards[seat] || []).length;
+  if (ownDiscards >= 8) return false;
   return discardTenpaiHints(room, seat).length > 0;
 }
 function declareMiji(room, seat, tile) {
   if (!canDeclareMiji(room, seat)) return false;
   if (!discardTenpaiHints(room, seat).some(h => h.discard === tile)) return false;
+  if (!room.game.hands[seat].includes(tile)) return false;
   room.game.miji[seat] = true;
   log(room, room.players[seat].name + ' 宣告咪機！');
-  return doDiscard(room, seat, tile);
+  if (doDiscard(room, seat, tile)) {
+    // 宣告事件：前端跳大橫幅+喊「咪機」；seq/at 避免重連重播舊宣告
+    const g = room.game;
+    g.mijiSeq = (g.mijiSeq || 0) + 1;
+    g.mijiEvent = { seat, name: room.players[seat].name,
+      handNumber: g.handNumber, seq: g.mijiSeq, at: Date.now() };
+    return true;
+  }
+  room.game.miji[seat] = false; // 打牌失敗不留下咪機狀態
+  return false;
 }
 
 /* 平胡：門清也有、非門清也有（吃牌副露可以，碰/槓副露非順子不行）、
@@ -343,7 +363,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, _botMijiDeclined: [false,false,false,false],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -399,6 +419,9 @@ function startHand(room) {
   g.result = null;
   g.discardCount = 0; g.drawCounts = [0,0,0,0]; g.anyOpenMeld = false;
   g.drawnInfo = null; g.pendingKong = null; g.forbidden = null; g.miji = [false,false,false,false];
+  g._botMijiDeclined = [false,false,false,false]; // 電腦每局只決定一次是否咪機
+  g.ownDiscardCounts = [0,0,0,0]; // 各家自己的打牌次數（咪機8張窗口；被吃碰走的棄牌也算）
+  g.mijiEvent = null; // 本局咪機宣告事件（mijiSeq 跨局遞增不重置）
   // 發牌 16 張（含補花）
   for (let i = 0; i < 16; i++)
     for (let s = 0; s < 4; s++) drawTile(room, s, 'deal');
@@ -482,6 +505,8 @@ function doDiscard(room, seat, tile) {
   sortHand(g.hands[seat]);
   g.drawnTile = null;
   g.discards[seat].push(tile);
+  if (!Array.isArray(g.ownDiscardCounts)) g.ownDiscardCounts = [0,0,0,0];
+  g.ownDiscardCounts[seat]++;
   const di = g.drawnInfo;
   g.lastDiscard = { tile, from: seat,
     firstDiscard: g.discardCount === 0,
@@ -752,6 +777,25 @@ function botDiscardTile(room, seat) {
   }
   return worst;
 }
+/* 電腦咪機節制：真人不受影響。電腦只在聽牌夠好（總剩餘 >=5 張）
+   時考慮，且每局第一次遇到好聽牌只擲一次 35% 機率；擲輸就本局
+   不再宣告（避免前 8 摸每回合重擲、累積到幾乎必喊）。 */
+const BOT_MIJI_MIN_REMAINING = 5;
+const BOT_MIJI_PROBABILITY = 0.35;
+function botMijiDecision(room, seat, random = Math.random) {
+  const g = room.game;
+  if (!canDeclareMiji(room, seat)) return null;
+  const hint = discardTenpaiHints(room, seat)
+    .find(h => h.totalRemaining >= BOT_MIJI_MIN_REMAINING);
+  if (!hint) return null; // 聽牌不夠好：不宣告，也不消耗本局決定機會
+  if (!Array.isArray(g._botMijiDeclined)) g._botMijiDeclined = [false,false,false,false];
+  if (g._botMijiDeclined[seat]) return { hint, declare: false };
+  if (random() >= BOT_MIJI_PROBABILITY) {
+    g._botMijiDeclined[seat] = true;
+    return { hint, declare: false };
+  }
+  return { hint, declare: true };
+}
 function botActNow(room, seat) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat) return;
@@ -766,10 +810,12 @@ function botActNow(room, seat) {
       if (doDiscard(room, seat, botDiscardTile(room, seat))) return;
       throw new Error('miji bot discard failed');
     }
-    if (canDeclareMiji(room, seat)) {
-      const hint = discardTenpaiHints(room, seat)[0];
-      if (hint && declareMiji(room, seat, hint.discard)) return;
-    }
+    const mijiDecision = botMijiDecision(room, seat);
+    if (mijiDecision && mijiDecision.declare &&
+        declareMiji(room, seat, mijiDecision.hint.discard)) return;
+    if (mijiDecision && !mijiDecision.declare &&
+        doDiscard(room, seat, mijiDecision.hint.discard)) return;
+    // 未宣告時仍打出該張保持聽牌，只是不鎖牌、不拿咪機台
     const kongs = selfKongOptions(room, seat);
     if (kongs.length && Math.random() < 0.9) {
       doSelfKong(room, seat, kongs[0]);
@@ -987,6 +1033,7 @@ function playerView(room, seat) {
       myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
+      mijiEvent: g.mijiEvent || null,
     };
     if (seat >= 0 && g.claims && g.claims[seat] && !g.claims[seat].response) {
       // 已有人選更高優先權（碰/槓壓吃、胡壓碰吃）時，不再顯示低優先權面板
@@ -1052,7 +1099,7 @@ function handleAction(room, seat, body) {
   }
   if (type === 'miji') {
     if (!declareMiji(room, seat, Number(body.tile)))
-      return { error: '現在不能咪機（須前8次摸打內、打出後聽牌）' };
+      return { error: '現在不能咪機（須門清無副露、前8次摸打內、打出後聽牌）' };
     return { ok: true };
   }
   if (type === 'discard') {
@@ -1197,4 +1244,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji, settleWin };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji, settleWin, botMijiDecision, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY };
