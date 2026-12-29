@@ -37,7 +37,7 @@
   .felt::after { content:""; position:absolute; inset:9% 13%; border:2px solid #ffffff22; border-radius:18px; }
 
   .layer { position:absolute; z-index:3; }
-  .pname { font-size:clamp(12px,2.3vmin,18px); font-weight:800; background:#00000070;
+  .pname { font-size:clamp(11px,2.1vmin,17px); max-width:32vw; overflow:hidden; text-overflow:ellipsis; font-weight:800; background:#00000070;
     padding:3px 12px; border-radius:99px; white-space:nowrap; border:1px solid #ffffff33;
     box-shadow:0 2px 6px #0008; text-align:center; }
   .pname.turn { background:#f5b301; color:#3a2a00; box-shadow:0 0 18px #f5b301aa; }
@@ -55,9 +55,9 @@
   .seatbox { display:flex; flex-direction:column; align-items:center; gap:3px; }
 
   /* 四邊座位區 */
-  #seatTop { top:1.5%; left:50%; transform:translateX(-50%); }
-  #seatLeft { left:1.2%; top:44%; transform:translateY(-50%); }
-  #seatRight { right:1.2%; top:44%; transform:translateY(-50%); }
+  #seatTop { top:8px; left:50%; transform:translateX(-50%); max-width:40vw; }
+  #seatLeft .pname{max-width:16vw} #seatRight .pname{max-width:16vw} #seatLeft { left:8px; top:44%; transform:translateY(-50%); max-width:16vw; }
+  #seatRight { right:8px; top:44%; transform:translateY(-50%); max-width:16vw; }
   #seatBottom { left:50%; bottom:calc(var(--handH) + 1.2dvh); transform:translateX(-50%);
     flex-direction:row; align-items:center; gap:10px; z-index:6; }
   /* 副露（吃/碰/槓）：放大，放在各家左手邊（以該玩家視角） */
@@ -81,48 +81,16 @@
     transform:translate(50%,-50%) rotate(-90deg); align-items:center; }
   #meldRight .melds, #meldRight .flowers { justify-content:center; }
 
-  /* 牌牆：一圈連續方環，四邊在角落相接，棄牌池在環內、手牌在環外 */
-  :root { --wallT:3.4vmin; }
-  #wallRing { position:absolute; z-index:2; left:16%; right:16%; top:11dvh;
-    bottom:calc(var(--handH) + 6.2dvh); pointer-events:none; }
-  .wall { position:absolute; display:flex; }
-  #wallTop { top:0; left:0; right:0; height:var(--wallT); }
-  #wallBottom { bottom:0; left:0; right:0; height:var(--wallT); }
-  #wallLeft { left:0; top:var(--wallT); bottom:var(--wallT); width:var(--wallT);
-    flex-direction:column; }
-  #wallRight { right:0; top:var(--wallT); bottom:var(--wallT); width:var(--wallT);
-    flex-direction:column; }
-  .wall-stack { flex:1 1 0; position:relative; margin:.5px; border-radius:3px;
-    border:1px solid #cfe0f5;
-    background:linear-gradient(180deg,#4a86dd 0%,#2456a8 55%,#173d7d 100%);
-    box-shadow:inset 0 2px 0 #ffffff66, inset 0 -4px 0 #0d2f63, 0 3px 5px #0009; }
-  /* 上層牌：往環外偏移，做出兩張疊一墩的立體感 */
-  .wall-stack::before { content:""; position:absolute; inset:0; border-radius:3px;
-    border:1px solid #e6effc;
-    background:linear-gradient(180deg,#8fbcff 0%,#4a86dd 45%,#2456a8 100%);
-    box-shadow:inset 0 3px 0 #ffffffaa, 0 2px 3px #0008; }
-  #wallTop .wall-stack::before { transform:translateY(-26%); }
-  #wallBottom .wall-stack::before { transform:translateY(26%); }
-  #wallLeft .wall-stack::before { transform:translateX(-26%); }
-  #wallRight .wall-stack::before { transform:translateX(26%); }
-  #wallLeft .wall-stack, #wallRight .wall-stack {
-    background:linear-gradient(90deg,#4a86dd 0%,#2456a8 55%,#173d7d 100%); }
-  #wallLeft .wall-stack::before, #wallRight .wall-stack::before {
-    background:linear-gradient(90deg,#8fbcff 0%,#4a86dd 45%,#2456a8 100%); }
-  /* 開門缺口：空墩不畫，缺口隨剩牌減少沿環長大 */
-  .wall-stack.empty { background:transparent; border-color:transparent; box-shadow:none; }
-  .wall-stack.empty::before { display:none; }
-  /* 牆尾（補花端）微微亮邊 */
-  .wall-stack.tail { box-shadow:inset 0 2px 0 #ffffff66, inset 0 -4px 0 #0d2f63,
-    0 0 0 2px #ffcf3f88, 0 3px 5px #0009; }
+  /* 牌牆：全屏 SVG 方環（座標固定，四邊在角落相接） */
+  #wallSvg { position:absolute; inset:0; width:100%; height:100%; z-index:2; pointer-events:none; }
 
   /* 棄牌池：牆內、各家面前、朝向該玩家 */
   .pool { position:absolute; z-index:4; display:grid; grid-template-columns:repeat(6,auto);
     gap:2px; justify-content:center; align-content:start; pointer-events:none; }
-  #poolBottom { bottom:calc(var(--handH) + 11.5dvh); left:50%; transform:translateX(-50%); }
-  #poolTop { top:16%; left:50%; transform:translateX(-50%) rotate(180deg); }
-  #poolLeft { left:26.5%; top:43%; transform:translate(-50%,-50%) rotate(90deg); }
-  #poolRight { right:26.5%; top:43%; transform:translate(50%,-50%) rotate(-90deg); }
+  #poolBottom { bottom:calc(var(--handH) + 15.5dvh); left:50%; transform:translateX(-50%); }
+  #poolTop { top:19.5%; left:50%; transform:translateX(-50%) rotate(180deg); }
+  #poolLeft { left:27%; top:43%; transform:translate(-50%,-50%) rotate(90deg); }
+  #poolRight { right:27%; top:43%; transform:translate(50%,-50%) rotate(-90deg); }
 
   /* 牌面 */
   .tile { background:linear-gradient(180deg,#fffdf4,#f0e9d2); border-radius:11%;
@@ -185,7 +153,6 @@
     display:inline-block; font-size:14px; }
   @media (orientation:portrait) {
     :root { --handW: min(calc((100vw - 24px) / 17.7), 11dvh); }
-    #wallRing { left:6%; right:6%; top:13dvh; }
     #poolLeft { left:26%; } #poolRight { right:26%; }
     .tile.pool-tile { width:4.2vmin; height:6.0vmin; }
   }
@@ -230,12 +197,7 @@
   <!-- 牌桌 -->
   <div id="table">
     <div class="felt"></div>
-    <div id="wallRing">
-      <div class="wall" id="wallTop"></div>
-      <div class="wall" id="wallLeft"></div>
-      <div class="wall" id="wallRight"></div>
-      <div class="wall" id="wallBottom"></div>
-    </div>
+    <svg id="wallSvg" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="meldbox" id="meldTop"></div>
     <div class="meldbox" id="meldLeft"></div>
     <div class="meldbox" id="meldRight"></div>
@@ -292,7 +254,7 @@ function dotsSVG(n){
     4:{r:16, pos:[[29,27,B],[71,27,G],[29,73,G],[71,73,B]]},
     5:{r:14, pos:[[28,24,B],[72,24,G],[50,50,R],[28,76,G],[72,76,B]]},
     6:{r:13, pos:[[30,18,G],[70,18,G],[30,50,R],[70,50,R],[30,82,R],[70,82,R]]},
-    7:{r:11, pos:[[22,13,G],[50,25,G],[78,37,G],[30,63,B],[70,63,R],[30,86,R],[70,86,B]]},
+    7:{r:9.5,pos:[[18,11,G],[50,25,G],[82,39,G],[30,66,B],[70,66,R],[30,88,R],[70,88,B]]},
     8:{r:9.5,pos:[[31,13,B],[69,13,B],[31,38,B],[69,38,B],[31,62,B],[69,62,B],[31,87,B],[69,87,B]]},
     9:{r:11, pos:[[23,18,B],[50,18,B],[77,18,B],[23,50,G],[50,50,G],[77,50,G],[23,82,R],[50,82,R],[77,82,R]]}};
   const {r,pos}=layouts[n];
@@ -309,29 +271,56 @@ function bambooStick(x,y,h,w,color,rot){
 }
 function bambooSVG(n){
   const G='#159947', B='#1d4f9e', R='#c62f2f';
-  if(n===1) return `<text x="50" y="72" font-size="62" text-anchor="middle">🦚</text>`;
-  if(n===8){ // 八條：上下兩排各四根，內側兩根斜向中央，組成 MM 形
+  if(n===1){ // 一條：手繪 SVG 小鳥/孔雀（不用 emoji，各裝置都顯示）
     let s='';
-    for(const y of [4,54]){
-      s+=bambooStick(17,y,42,15,G);
-      s+=bambooStick(39,y,42,15,G,-17);
-      s+=bambooStick(61,y,42,15,G,17);
-      s+=bambooStick(83,y,42,15,G);
-    }
+    // 尾羽扇面
+    for(const [rot,col] of [[-42,'#159947'],[-21,'#1fae5f'],[0,'#159947'],[21,'#1fae5f'],[42,'#159947']])
+      s+=`<ellipse cx="50" cy="36" rx="10" ry="30" fill="${col}" stroke="#0d6e33" stroke-width="2" transform="rotate(${rot} 50 64)"/>`;
+    // 羽眼
+    for(const [x,y] of [[23,24],[35,15],[50,11],[65,15],[77,24]])
+      s+=`<circle cx="${x}" cy="${y}" r="6" fill="#1d4f9e"/><circle cx="${x}" cy="${y}" r="2.6" fill="#f2c14e"/>`;
+    // 身體與翅膀
+    s+=`<ellipse cx="50" cy="68" rx="20" ry="23" fill="#0e7c86" stroke="#09555d" stroke-width="2.2"/>`;
+    s+=`<ellipse cx="49" cy="71" rx="12" ry="16" fill="#1d4f9e" transform="rotate(-14 49 71)"/>`;
+    // 頭、冠、眼、喙
+    s+=`<line x1="50" y1="31" x2="41" y2="19" stroke="#1d4f9e" stroke-width="2.6" stroke-linecap="round"/>`;
+    s+=`<line x1="50" y1="30" x2="50" y2="17" stroke="#1d4f9e" stroke-width="2.6" stroke-linecap="round"/>`;
+    s+=`<line x1="50" y1="31" x2="59" y2="19" stroke="#1d4f9e" stroke-width="2.6" stroke-linecap="round"/>`;
+    s+=`<circle cx="41" cy="18" r="3.2" fill="#1d4f9e"/><circle cx="50" cy="16" r="3.2" fill="#1d4f9e"/><circle cx="59" cy="18" r="3.2" fill="#1d4f9e"/>`;
+    s+=`<circle cx="50" cy="42" r="12" fill="#0e7c86" stroke="#09555d" stroke-width="2.2"/>`;
+    s+=`<polygon points="60,39 74,44 60,49" fill="#f28c28" stroke="#c96a12" stroke-width="1.6"/>`;
+    s+=`<circle cx="54" cy="40" r="3.4" fill="#ffffff"/><circle cx="55" cy="40" r="1.9" fill="#222222"/>`;
+    // 腳
+    s+=`<line x1="44" y1="89" x2="42" y2="97" stroke="#f28c28" stroke-width="3" stroke-linecap="round"/>`;
+    s+=`<line x1="56" y1="89" x2="58" y2="97" stroke="#f28c28" stroke-width="3" stroke-linecap="round"/>`;
+    return s;
+  }
+  if(n===8){ // 八條：上排 W 形、下排 M 形（傳統排法，竹節組成，不是文字）
+    let s='';
+    // 上排 W：四根斜竹 \ / \ /，底部兩兩相接成 W 的兩個谷底
+    s+=bambooStick(18,3,42,14,G,-22);
+    s+=bambooStick(39,3,42,14,G,22);
+    s+=bambooStick(61,3,42,14,G,-22);
+    s+=bambooStick(82,3,42,14,G,22);
+    // 下排 M：四根斜竹 / \ / \，頂部兩兩相接成 M 的兩個峰頂
+    s+=bambooStick(18,53,42,14,G,22);
+    s+=bambooStick(39,53,42,14,G,-22);
+    s+=bambooStick(61,53,42,14,G,22);
+    s+=bambooStick(82,53,42,14,G,-22);
     return s;
   }
   // [x, y, 高, 寬, 顏色]
   const layouts={
-    2:[[50,4,42,20,B],[50,54,42,20,G]],
-    3:[[50,3,40,19,B],[29,55,42,19,G],[71,55,42,19,G]],
-    4:[[29,5,41,19,G],[71,5,41,19,G],[29,54,41,19,B],[71,54,41,19,B]],
-    5:[[26,2,31,17,G],[74,2,31,17,G],[50,35,31,17,R],[26,67,31,17,G],[74,67,31,17,G]],
-    6:[[23,6,40,17,G],[50,6,40,17,G],[77,6,40,17,G],[23,54,40,17,B],[50,54,40,17,B],[77,54,40,17,B]],
-    7:[[50,1,27,16,R],[23,32,31,16,G],[50,32,31,16,G],[77,32,31,16,G],
-       [23,67,31,16,B],[50,67,31,16,B],[77,67,31,16,B]],
-    9:[[23,2,30,16,G],[50,2,30,16,G],[77,2,30,16,G],
-       [23,35,30,16,B],[50,35,30,16,B],[77,35,30,16,B],
-       [23,68,30,16,G],[50,68,30,16,G],[77,68,30,16,G]]};
+    2:[[50,4,42,23,B],[50,54,42,23,G]],
+    3:[[50,3,40,22,B],[29,55,42,22,G],[71,55,42,22,G]],
+    4:[[29,5,41,22,G],[71,5,41,22,G],[29,54,41,22,B],[71,54,41,22,B]],
+    5:[[26,2,31,20,G],[74,2,31,20,G],[50,35,31,20,R],[26,67,31,20,G],[74,67,31,20,G]],
+    6:[[23,6,40,20,G],[50,6,40,20,G],[77,6,40,20,G],[23,54,40,20,B],[50,54,40,20,B],[77,54,40,20,B]],
+    7:[[50,1,27,19,R],[23,32,31,19,G],[50,32,31,19,G],[77,32,31,19,G],
+       [23,67,31,19,B],[50,67,31,19,B],[77,67,31,19,B]],
+    9:[[23,2,30,19,G],[50,2,30,19,G],[77,2,30,19,G],
+       [23,35,30,19,B],[50,35,30,19,B],[77,35,30,19,B],
+       [23,68,30,19,G],[50,68,30,19,G],[77,68,30,19,G]]};
   return layouts[n].map(p=>bambooStick(p[0],p[1],p[2],p[3],p[4])).join('');
 }
 function textSVG(main,sub,color,subColor){
@@ -468,32 +457,34 @@ function poolHTML(seat){
     tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('');
 }
 function renderWalls(wallCount){
-  // 一圈 72 墩（上20 右16 下20 左16，角落屬上下邊，四邊相接成方環）。
-  // 開局牆約 80 張對應近滿環；剩牌越少，開門缺口沿環單一方向長大，
-  // 其餘墩連續不斷，牆尾在缺口另一端（補花端）。
-  const SIDES={top:20,right:16,bottom:20,left:16};
-  const TOTAL=72, FULL_TILES=80;
+  // 全屏 SVG 方環：viewBox 1600x900，環 x 288..1312 (18%-82%)、y 126..648 (14%-72%)
+  // 上/下邊各20墩（含角落）、左/右邊各14墩，共68墩，四邊在角落相接。
+  const X0=288,X1=1312,Y0=126,Y1=648,T=30; // T=牆厚
+  const stacks=[]; // {x,y,w,h,ox,oy} ox/oy=上層往環外偏移
+  const tw=(X1-X0)/20, sh=(Y1-Y0-2*T)/14;
+  for(let i=0;i<20;i++) stacks.push({x:X0+i*tw,y:Y0,w:tw,h:T,ox:0,oy:-7});            // 上邊 左->右
+  for(let i=0;i<14;i++) stacks.push({x:X1-T,y:Y0+T+i*sh,w:T,h:sh,ox:7,oy:0});          // 右邊 上->下
+  for(let i=19;i>=0;i--) stacks.push({x:X0+i*tw,y:Y1-T,w:tw,h:T,ox:0,oy:7});          // 下邊 右->左
+  for(let i=13;i>=0;i--) stacks.push({x:X0,y:Y0+T+i*sh,w:T,h:sh,ox:-7,oy:0});         // 左邊 下->上
+  const TOTAL=stacks.length, FULL_TILES=80;
   let filled=Math.round(TOTAL*Math.min(Math.max(wallCount,0),FULL_TILES)/FULL_TILES);
-  filled=Math.min(filled,TOTAL-4); // 開局就留看得見的開門缺口
+  filled=Math.max(0,Math.min(filled,TOTAL-4)); // 開局留看得見的開門缺口
   const gap=TOTAL-filled;
-  // 沿環順序（逆時針）：上邊右→左、左邊上→下、下邊左→右、右邊下→上
-  const seq=[];
-  for(let i=SIDES.top-1;i>=0;i--) seq.push(['top',i]);
-  for(let i=0;i<SIDES.left;i++) seq.push(['left',i]);
-  for(let i=0;i<SIDES.bottom;i++) seq.push(['bottom',i]);
-  for(let i=SIDES.right-1;i>=0;i--) seq.push(['right',i]);
-  // 開門在下邊靠右（下邊第16墩起），缺口往右邊下段長大
-  const OPEN=SIDES.top+SIDES.left+16;
-  const empty=new Set(), tailKey=seq[(OPEN-1+TOTAL)%TOTAL].join(':');
-  for(let k=0;k<gap;k++) empty.add(seq[(OPEN+k)%TOTAL].join(':'));
-  for(const side of ['top','right','bottom','left']){
-    let h='';
-    for(let i=0;i<SIDES[side];i++){
-      const key=side+':'+i;
-      h+='<div class="wall-stack'+(empty.has(key)?' empty':key===tailKey?' tail':'')+'"></div>';
-    }
-    $('wall'+side[0].toUpperCase()+side.slice(1)).innerHTML=h;
-  }
+  // 開門在下邊靠右（下邊由右數第4墩），缺口沿環順序（下邊往左）長大，單一缺口
+  const OPEN=20+14+3;
+  const empty=new Set();
+  for(let k=0;k<gap;k++) empty.add((OPEN+k)%TOTAL);
+  const tail=(OPEN-1+TOTAL)%TOTAL;
+  let h='<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">'
+    +'<stop offset="0" stop-color="#8fbcff"/><stop offset=".5" stop-color="#4a86dd"/>'
+    +'<stop offset="1" stop-color="#1c4480"/></linearGradient></defs>';
+  stacks.forEach((st,i)=>{
+    if(empty.has(i)) return;
+    const stroke=i===tail?'#ffcf3f':'#dfe9f7', sw=i===tail?3:1.6;
+    h+=`<rect x="${(st.x+1).toFixed(1)}" y="${(st.y+1).toFixed(1)}" width="${(st.w-2).toFixed(1)}" height="${(st.h-2).toFixed(1)}" rx="4" fill="#173d7d" stroke="${stroke}" stroke-width="${sw}"/>`;
+    h+=`<rect x="${(st.x+1+st.ox).toFixed(1)}" y="${(st.y+1+st.oy).toFixed(1)}" width="${(st.w-2).toFixed(1)}" height="${(st.h-2).toFixed(1)}" rx="4" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
+  });
+  $('wallSvg').innerHTML=h;
 }
 
 function render(){
