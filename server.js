@@ -360,7 +360,7 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
   if (selfDraw) add('自摸', 1);
   if (openMelds.length === 0 && selfDraw) add('門清自摸加台', 1);
   if (!selfDraw && melds.length === 5) add('全求人', 2);
-  // 花：正花 1 台；集滿四季/四君子 2 台（門風/正花依骰子開門家定東）
+  // 花：正花每張 1 台；湊齊花槓（四季/四君子）每組只再加 1 台（兩組都齊各加 1）
   const seatWind = seatWindOf(g, seat);
   const fl = g.flowers[seat];
   let flowerTai = 0;
@@ -368,8 +368,8 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
     const idx = f - 34;
     if (idx % 4 === seatWind) flowerTai += 1;
   }
-  if ([34, 35, 36, 37].every(f => fl.includes(f))) flowerTai += 2;
-  if ([38, 39, 40, 41].every(f => fl.includes(f))) flowerTai += 2;
+  if ([34, 35, 36, 37].every(f => fl.includes(f))) flowerTai += 1;
+  if ([38, 39, 40, 41].every(f => fl.includes(f))) flowerTai += 1;
   add('花', flowerTai);
   // 三元 / 風刻
   for (let t = 31; t <= 33; t++) if (c[t] >= 3) add(TILE_NAMES[t], 1);
