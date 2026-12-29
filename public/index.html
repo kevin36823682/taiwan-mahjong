@@ -446,15 +446,15 @@
       <div class="row">
         <div><label>吃碰秒數</label>
           <select id="claimSecondsSelect">
-            <option value="3">3 秒</option><option value="4" selected>4 秒</option>
-            <option value="5">5 秒</option><option value="8">8 秒</option>
+            <option value="3">3 秒</option><option value="4">4 秒</option>
+            <option value="5">5 秒</option><option value="6" selected>6 秒</option><option value="8">8 秒</option>
             <option value="10">10 秒</option><option value="15">15 秒</option>
             <option value="30">30 秒</option><option value="0">不限</option>
           </select></div>
         <div><label>出牌秒數</label>
           <select id="discardSecondsSelect">
-            <option value="3">3 秒</option><option value="4" selected>4 秒</option>
-            <option value="5">5 秒</option><option value="8">8 秒</option>
+            <option value="3">3 秒</option><option value="4">4 秒</option>
+            <option value="5">5 秒</option><option value="6" selected>6 秒</option><option value="8">8 秒</option>
             <option value="10">10 秒</option><option value="15">15 秒</option>
             <option value="30">30 秒</option><option value="0">不限</option>
           </select></div>
@@ -844,7 +844,7 @@ const RULES_HTML=`
     <li><b>碰牌</b>：可碰任何一家打出的牌。<b>過水碰</b>：同一輪可碰卻沒碰的牌，在自己下次打牌前不能再碰同張；自己打出一張後解除。只限制碰，吃、槓、胡不受影響。</li>
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
-    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 4 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
+    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 6 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
     <li><b>斷線顯示</b>：真人玩家滑掉畫面／切到背景會立即顯示斷線（名牌變灰「🔴斷線」），或超過 3 秒沒連線也視為斷線；回到前景重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
   </ul>
   <h3>食替</h3>
