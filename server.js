@@ -41,19 +41,6 @@ function buildWall() {
 }
 const sortHand = h => h.sort((a, b) => a - b);
 
-/* ---------- 可驗證洗牌（provably fair） ----------
-   開局：伺服器產生牌牆 + 隨機 salt，公布 commitment = SHA256(salt|骰子|牌牆順序)。
-   牌牆順序為 buildWall() 的原始陣列（摸牌由陣列尾端 pop，即反序為實際摸牌順序）。
-   本局結束（胡牌/流局）才公開 salt 與完整牌牆，任何人可重算雜湊驗證中途未換牌。
-   進行中絕不公開 salt/牌牆，否則等於洩漏所有人未摸的牌。 */
-function fairnessCommitment(salt, wall, dice) {
-  return crypto.createHash('sha256')
-    .update(`mj1|${salt}|${dice.join(',')}|${wall.join(',')}`)
-    .digest('hex');
-}
-function verifyFairness(salt, wall, dice, commitment) {
-  return fairnessCommitment(salt, wall, dice) === commitment;
-}
 
 /* ---------- 擲骰開門（台灣三顆骰子） ----------
    莊家擲 3 顆骰子，總和 sum（3–18）：
@@ -186,6 +173,7 @@ function newRoom(name, settings) {
     hostSeat: 0,
     game: null,
     log: [],
+    signals: [], signalSeq: 0, voice: {}, // WebRTC 語音對話 signaling（真人之間，電腦不參與）
     createdAt: Date.now(),
   };
   const token = uid();
@@ -219,6 +207,8 @@ function startGame(room) {
   const players = room.players.slice();
   room.players = seats.map(i => players[i]);
   room.hostSeat = room.players.findIndex(p => !p.bot);
+  // 抓位會重排座位，舊的語音 signaling/presence 作廢，前端會自動重新連線
+  room.signals = []; room.voice = {};
   room.game = {
     dealer: 0, dealerStreak: 0, windRound: 0, handNumber: 1,
     scores: [0, 0, 0, 0],
@@ -226,7 +216,7 @@ function startGame(room) {
     discards: [[], [], [], []], flowers: [[], [], [], []],
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
-    dice: null, opening: null, fairness: null,
+    dice: null, opening: null,
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -257,12 +247,6 @@ function startHand(room) {
   g.dice = rolled.dice;
   g.opening = rolled.opening;
   g.wall = buildWall();
-  // 可驗證洗牌：先固定牌牆與 salt 並公布雜湊，結束才公開內容
-  const salt = crypto.randomBytes(32).toString('hex');
-  g.fairness = {
-    commitment: fairnessCommitment(salt, g.wall, g.dice),
-    salt, wall: g.wall.slice(), dice: g.dice.slice(),
-  };
   g.hands = [[], [], [], []];
   g.melds = [[], [], [], []];
   g.discards = [[], [], [], []];
@@ -314,10 +298,20 @@ function selfKongOptions(room, seat) {
   return opts;
 }
 
+/* 食替：吃牌後不能立即打被吃的那張；用兩張小牌吃尾張時也不能打另一端
+   例：5、6條吃7條，不能打4、7條；4、5條吃3條，不能打3、6條；吃中張只禁被吃張 */
+function chowForbidden(tile, combo) {
+  const out = [tile];
+  if (combo.every(t => t < tile) && tile % 9 >= 3) out.push(tile - 3);
+  if (combo.every(t => t > tile) && tile % 9 <= 5) out.push(tile + 3);
+  return out;
+}
 function doDiscard(room, seat, tile) {
   const g = room.game;
   const idx = g.hands[seat].indexOf(tile);
   if (idx === -1) return false;
+  if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(tile)) return false; // 食替
+  g.forbidden = null;
   g.hands[seat].splice(idx, 1);
   sortHand(g.hands[seat]);
   g.drawnTile = null;
@@ -395,7 +389,7 @@ function resolveClaims(room) {
     removeTiles(g.hands[seat], tile, 2);
     g.melds[seat].push({ type: 'pong', tiles: [tile, tile, tile], from });
     log(room, room.players[seat].name + ' 碰 ' + TILE_NAMES[tile]);
-    g.current = seat; g.drawnTile = null; g.turnPhase = 'discard';
+    g.current = seat; g.drawnTile = null; g.turnPhase = 'discard'; g.forbidden = null;
     maybeBotAct(room);
   } else if (resp.type === 'kong') {
     removeTiles(g.hands[seat], tile, 3);
@@ -412,6 +406,7 @@ function resolveClaims(room) {
     g.melds[seat].push({ type: 'chow', tiles, from, claimed: tile }); // claimed=被吃的那張，顯示放中間
     log(room, room.players[seat].name + ' 吃 ' + TILE_NAMES[tile]);
     g.current = seat; g.drawnTile = null; g.turnPhase = 'discard';
+    g.forbidden = { seat, tiles: chowForbidden(tile, combo) }; // 食替
     maybeBotAct(room);
   }
 }
@@ -518,10 +513,15 @@ function tileUsefulness(hand, t) {
   return score;
 }
 function botDiscardTile(room, seat) {
-  const hand = room.game.hands[seat];
-  let worst = hand[0], worstScore = Infinity;
-  for (const t of new Set(hand)) {
-    const s = tileUsefulness(hand, t) + Math.random() * 0.5;
+  const g = room.game, hand = g.hands[seat];
+  const forbidden = (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles : [];
+  const meldTypes = new Set(g.melds[seat].flatMap(m => m.tiles));
+  let candidates = [...new Set(hand)].filter(t => !forbidden.includes(t));
+  if (!candidates.length) candidates = [...new Set(hand)]; // 只剩禁打牌時才例外（正常局不會）
+  let worst = candidates[0], worstScore = Infinity;
+  for (const t of candidates) {
+    let s = tileUsefulness(hand, t) + Math.random() * 0.5;
+    if (meldTypes.has(t)) s += 100; // 不打與副露同種的牌（吃七條不打七條）
     if (s < worstScore) { worstScore = s; worst = t; }
   }
   return worst;
@@ -558,7 +558,19 @@ function botClaim(room, seat) {
     const pairs = counts(g.hands[seat]).filter(v => v >= 2).length;
     if (tile >= 27 || pairs >= 3 || Math.random() < 0.5) resp = { type: 'pong' };
   } else if (c.acts.includes('chow') && Math.random() < 0.35) {
-    resp = { type: 'chow', combo: c.combos[0] };
+    const tile = g.lastDiscard.tile, hand = g.hands[seat];
+    // 手上已有同張牌時吃牌會剩孤張同牌（如已有七條又吃七條），不吃
+    if (!hand.includes(tile)) {
+      // 選吃完後剩餘手牌最有用的組合（不拆對子優先）
+      let best = c.combos[0], bestScore = -Infinity;
+      for (const combo of c.combos) {
+        const rest = hand.slice();
+        for (const t of combo) rest.splice(rest.indexOf(t), 1);
+        const score = [...new Set(rest)].reduce((a, t) => a + tileUsefulness(rest, t), 0);
+        if (score > bestScore) { bestScore = score; best = combo; }
+      }
+      resp = { type: 'chow', combo: best };
+    }
   }
   c.response = resp;
   resolveClaims(room);
@@ -580,6 +592,55 @@ function doSelfKong(room, seat, opt) {
   maybeBotAct(room);
 }
 
+/* ---------- 語音對話 signaling（WebRTC 中繼） ----------
+   前端點「語音對話」後才加入；伺服器只轉送 offer/answer/ICE，
+   聲音本身走 WebRTC 點對點，不經過伺服器。電腦玩家不參與。 */
+const SIGNAL_TYPES = ['offer', 'answer', 'ice', 'bye'];
+function voicePresence(room) {
+  const now = Date.now(), out = {};
+  for (const [seat, v] of Object.entries(room.voice || {})) {
+    if (v && v.on && now - v.ts < 15000) out[seat] = { on: true, muted: !!v.muted };
+    else delete room.voice[seat];
+  }
+  return out;
+}
+function handleSignal(room, seat, body) {
+  if (!room.signals) { room.signals = []; room.signalSeq = 0; room.voice = {}; }
+  const me = room.players[seat];
+  if (!me || me.bot) return { error: '只有真人玩家可以語音對話' };
+  const action = body.action;
+  if (action === 'presence' || action === 'poll') {
+    if (body.on === false) delete room.voice[seat];
+    else room.voice[seat] = { on: true, muted: !!body.muted, ts: Date.now() };
+  }
+  if (action === 'leave') {
+    delete room.voice[seat];
+    room.signals = room.signals.filter(m => m.from !== seat && m.to !== seat);
+    return { ok: true, voice: voicePresence(room), seq: room.signalSeq };
+  }
+  if (action === 'send') {
+    const to = Number(body.to);
+    if (!Number.isInteger(to) || to < 0 || to > 3 || to === seat) return { error: '語音對象錯誤' };
+    const target = room.players[to];
+    if (!target || target.bot) return { error: '對方不是真人玩家' };
+    if (!SIGNAL_TYPES.includes(body.type)) return { error: '未知 signaling 類型' };
+    const data = body.data === undefined ? null : body.data;
+    if (JSON.stringify(data || '').length > 30000) return { error: 'signaling 資料過大' };
+    room.voice[seat] = { on: true, muted: !!body.muted, ts: Date.now() };
+    const msg = { id: ++room.signalSeq, from: seat, to, type: body.type, data, ts: Date.now() };
+    room.signals.push(msg);
+    const cutoff = Date.now() - 60000;
+    room.signals = room.signals.filter(m => m.ts > cutoff).slice(-200);
+    return { ok: true, id: msg.id, voice: voicePresence(room), seq: room.signalSeq };
+  }
+  if (action === 'poll' || action === 'presence') {
+    const since = Number(body.since || 0);
+    const messages = room.signals.filter(m => m.to === seat && m.id > since);
+    return { ok: true, messages, voice: voicePresence(room), seq: room.signalSeq };
+  }
+  return { error: '未知語音動作' };
+}
+
 /* ---------- 玩家視角（不外洩他人暗牌） ---------- */
 function playerView(room, seat) {
   const g = room.game;
@@ -587,6 +648,7 @@ function playerView(room, seat) {
     code: room.code, phase: room.phase, settings: room.settings,
     hostSeat: room.hostSeat, mySeat: seat,
     players: room.players.map(p => p ? { name: p.name, bot: p.bot } : null),
+    voice: voicePresence(room),
     log: room.log.slice(-12),
   };
   if (g) {
@@ -594,14 +656,8 @@ function playerView(room, seat) {
       dealer: g.dealer, dealerStreak: g.dealerStreak, windRound: g.windRound,
       handNumber: g.handNumber, scores: g.scores, wallCount: g.wall.length,
       dice: g.dice, opening: g.opening,
-      // 進行中只公布雜湊；本局結束後才公開 salt+牌牆供驗證
-      grabSeats: g.grabSeats, grabId: g.grabId,
-      fairnessCommitment: g.fairness ? g.fairness.commitment : null,
-      fairnessReveal: (g.fairness && (room.phase === 'handEnd' || room.phase === 'gameEnd'))
-        ? { salt: g.fairness.salt, wall: g.fairness.wall.slice(), dice: g.fairness.dice.slice(),
-            commitment: g.fairness.commitment }
-        : null,
       seatWinds: [0, 1, 2, 3].map(s => seatWindOf(g, s)),
+      grabSeats: g.grabSeats, grabId: g.grabId,
       current: g.current, turnPhase: g.turnPhase,
       discards: g.discards, flowers: g.flowers, melds: g.melds,
       handCounts: g.hands.map(h => h.length),
@@ -610,6 +666,7 @@ function playerView(room, seat) {
       lastDiscard: g.lastDiscard,
       result: g.result,
       myClaims: null, canSelfWin: false, selfKongs: [],
+      myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
     };
     if (seat >= 0 && g.claims && g.claims[seat] && !g.claims[seat].response) {
       view.game.myClaims = { acts: g.claims[seat].acts, combos: g.claims[seat].combos, tile: g.lastDiscard.tile };
@@ -643,6 +700,8 @@ function handleAction(room, seat, body) {
   if (type === 'leave') {
     const p = room.players[seat];
     if (p && !p.bot) {
+      if (room.voice) delete room.voice[seat];
+      if (room.signals) room.signals = room.signals.filter(m => m.from !== seat && m.to !== seat);
       p.bot = true;
       p.name = p.name + '（電腦接手）';
       log(room, p.name + ' 離開牌桌，電腦接手');
@@ -669,6 +728,8 @@ function handleAction(room, seat, body) {
   if (type === 'discard') {
     if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat)
       return { error: '還沒輪到你' };
+    if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(Number(body.tile)))
+      return { error: '食替：吃牌後不能立即打這張' };
     if (!doDiscard(room, seat, Number(body.tile))) return { error: '沒有這張牌' };
     return { ok: true };
   }
@@ -768,6 +829,16 @@ const server = http.createServer(async (req, res) => {
       if (r.error) return sendJson(res, r, 400);
       return sendJson(res, { ok: true, view: playerView(room, seat) });
     }
+    if (req.method === 'POST' && url.pathname === '/api/signal') {
+      const body = await readBody(req);
+      const room = rooms.get(String(body.code || '').toUpperCase());
+      if (!room) return sendJson(res, { error: '找不到房間' }, 404);
+      const seat = seatOf(room, body.token);
+      if (seat === -1) return sendJson(res, { error: '身分驗證失敗，請重新加入' }, 403);
+      const r = handleSignal(room, seat, body);
+      if (r.error) return sendJson(res, r, 400);
+      return sendJson(res, r);
+    }
     if (req.method === 'GET' && url.pathname === '/api/state') {
       const room = rooms.get(String(url.searchParams.get('code') || '').toUpperCase());
       if (!room) return sendJson(res, { error: '找不到房間' }, 404);
@@ -792,4 +863,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, fairnessCommitment, verifyFairness };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence };
