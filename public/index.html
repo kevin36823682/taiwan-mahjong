@@ -42,6 +42,12 @@
     padding:3px 12px; border-radius:99px; white-space:nowrap; border:1px solid #ffffff33;
     box-shadow:0 2px 6px #0008; text-align:center; }
   .pname.turn { background:#f5b301; color:#3a2a00; box-shadow:0 0 18px #f5b301aa; }
+  .pname.speaking { outline:3px solid #2ee66b; outline-offset:1px; box-shadow:0 0 16px #2ee66baa; }
+  #toolbar select { width:auto; padding:7px 6px; font-size:14px; border-radius:9px;
+    background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
+  #toolbar select option { color:#111; }
+  #micBtn.on { background:#178a4c; color:#fff; }
+  #muteBtn.muted { background:#d92b2b; color:#fff; }
   .pname .dealer { color:#ff6b6b; } .pname.turn .dealer { color:#c40000; }
   .score { font-size:clamp(11px,2vmin,15px); font-weight:700; text-shadow:0 1px 3px #000; text-align:center; }
   .backs { display:flex; gap:1px; justify-content:center; }
@@ -52,6 +58,7 @@
   .backs.vert .back { width:clamp(11px,2.0vmin,19px); height:clamp(6px,1.05vmin,10px); }
   .melds { display:flex; gap:7px; justify-content:center; flex-wrap:wrap; }
   .meld { display:flex; gap:1px; }
+  .tile.forbidden-tile { opacity:.38; filter:grayscale(.7); cursor:not-allowed; }
   .tile.claimed-tile { outline:3px solid #ffcf3f; outline-offset:-3px; box-shadow:0 0 8px rgba(255,207,63,.9); }
   .flowers { display:flex; gap:1px; justify-content:center; }
   .seatbox { display:flex; flex-direction:column; align-items:center; gap:3px; }
@@ -252,7 +259,13 @@
   <div id="grabBanner"></div>
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
   <div id="toolbar" style="display:none">
-    <button id="voiceBtn" class="secondary">🔊 語音開</button>
+    <button id="micBtn" class="secondary" title="與同桌真人玩家語音對話（需允許麥克風；少數嚴格網路可能連不上）">🎤 語音對話</button>
+    <button id="muteBtn" class="secondary" style="display:none">🔇 靜音</button>
+    <select id="callVoiceSelect" title="麻將喊牌聲音">
+      <option value="female">👩 女聲</option>
+      <option value="male">👨 男聲</option>
+      <option value="off">🔇 喊牌關</option>
+    </select>
     <button id="fsBtn" class="secondary">⛶ 全畫面</button>
     <button id="leaveBtn">離開牌桌</button>
   </div>
@@ -382,7 +395,20 @@ function tileEl(t, cls, extra){
 
 /* ===== 狀態 ===== */
 let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
-let voiceOn=true, audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='';
+let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
+let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | male | off
+let ttsVoices=[];
+function refreshTtsVoices(){ try{ ttsVoices=speechSynthesis.getVoices()||[]; }catch(e){} }
+if(window.speechSynthesis){ refreshTtsVoices(); speechSynthesis.onvoiceschanged=refreshTtsVoices; }
+function pickTtsVoice(){
+  const zh=ttsVoices.filter(v=>/^zh([-_]|$)/i.test(v.lang));
+  const pool=zh.length?zh:ttsVoices;
+  const femaleNames=/婷婷|美佳|雅婷|曉辰|曉曉|小曉|HsiaoChen|HsiaoYu|Xiaoxiao|Mei-Jia|Yating|Ting-Ting|female|woman/i;
+  const maleNames=/志偉|雲哲|康康|曉宇|YunJhe|Kangkang|Zhiwei|male|man/i;
+  const want=callVoice==='male'?maleNames:femaleNames;
+  return pool.find(v=>want.test(v.name)) ||
+    pool.find(v=>/zh[-_]TW/i.test(v.lang)) || pool[0] || null;
+}
 
 function beep(freq,dur,type){
   try{
@@ -395,10 +421,13 @@ function beep(freq,dur,type){
   }catch(e){}
 }
 function speak(text){
-  if(!voiceOn || !window.speechSynthesis) return;
+  if(callVoice==='off' || !window.speechSynthesis) return;
   try{
     const u=new SpeechSynthesisUtterance(text);
     u.lang='zh-TW'; u.rate=1.15;
+    const v=pickTtsVoice(); if(v) u.voice=v;
+    // 裝置沒有對應男女聲時，用音高區分：女聲略高、男聲明顯降低
+    u.pitch=callVoice==='male'?0.7:1.15;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   }catch(e){}
 }
@@ -446,13 +475,204 @@ $('fsBtn').onclick=async()=>{
     if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
   }catch(e){ alert('此瀏覽器不支援全畫面鎖定，請手動橫放手機'); }
 };
-$('voiceBtn').onclick=()=>{
-  voiceOn=!voiceOn;
-  $('voiceBtn').textContent=voiceOn?'🔊 語音開':'🔇 語音關';
-  if(!voiceOn && window.speechSynthesis) speechSynthesis.cancel();
+$('callVoiceSelect').value=callVoice;
+$('callVoiceSelect').onchange=()=>{
+  callVoice=$('callVoiceSelect').value;
+  localStorage.setItem('mj_call_voice',callVoice);
+  if(callVoice==='off'){ if(window.speechSynthesis) speechSynthesis.cancel(); }
+  else speak(callVoice==='male'?'男聲':'女聲');
 };
+
+/* ===== 玩家語音對話（WebRTC 點對點，伺服器只轉送 signaling） =====
+   點「語音對話」才要求麥克風權限；只連同桌真人，電腦不參與。
+   用公開 STUN 穿透一般家用網路；少數嚴格 NAT/公司網路需要 TURN
+   中繼伺服器（本版未架設），那種網路可能連不上，屬已知限制。 */
+const RTC_CONFIG={iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'},
+]};
+let micStream=null, micMuted=false, voiceJoined=false, signalSince=0, signalTimer=null;
+let voiceSeat=-1; // 加入語音時的座位；抓位重排座位後要重連
+const peers=new Map(); // seat -> {pc, audio, analyser, iceQueue:[]}
+const speakingSeats=new Set();
+let localAnalyser=null;
+
+async function signalApi(body){
+  return api('/api/signal',Object.assign({code,token},body));
+}
+function updateMicUI(){
+  $('micBtn').textContent=voiceJoined?'🎤 語音中（離開）':'🎤 語音對話';
+  $('micBtn').classList.toggle('on',voiceJoined);
+  $('muteBtn').style.display=voiceJoined?'':'none';
+  $('muteBtn').textContent=micMuted?'🔊 取消靜音':'🔇 靜音';
+  $('muteBtn').classList.toggle('muted',micMuted);
+}
+function makeAnalyser(stream){
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    const src=audioCtx.createMediaStreamSource(stream);
+    const an=audioCtx.createAnalyser(); an.fftSize=512;
+    src.connect(an); return an;
+  }catch(e){ return null; }
+}
+function analyserLevel(an){
+  if(!an) return 0;
+  const buf=new Uint8Array(an.frequencyBinCount);
+  an.getByteTimeDomainData(buf);
+  let sum=0; for(let i=0;i<buf.length;i++){ const d=(buf[i]-128)/128; sum+=d*d; }
+  return Math.sqrt(sum/buf.length);
+}
+setInterval(()=>{ // 說話指示：名牌綠框
+  if(!voiceJoined) return;
+  const now=new Set();
+  if(!micMuted && analyserLevel(localAnalyser)>0.04) now.add(mySeat);
+  peers.forEach((pr,seat)=>{ if(analyserLevel(pr.analyser)>0.04) now.add(seat); });
+  const changed=now.size!==speakingSeats.size||[...now].some(x=>!speakingSeats.has(x));
+  if(changed){
+    speakingSeats.clear(); now.forEach(x=>speakingSeats.add(x));
+    document.querySelectorAll('.pname[data-seat]').forEach(el=>{
+      el.classList.toggle('speaking',speakingSeats.has(Number(el.dataset.seat)));
+    });
+  }
+},250);
+
+function closePeer(seat){
+  const pr=peers.get(seat); if(!pr) return;
+  try{ pr.pc.close(); }catch(e){}
+  if(pr.audio){ pr.audio.srcObject=null; pr.audio.remove(); }
+  peers.delete(seat); speakingSeats.delete(seat);
+}
+function ensurePeer(seat){
+  if(peers.has(seat)) return peers.get(seat);
+  const pc=new RTCPeerConnection(RTC_CONFIG);
+  const audio=document.createElement('audio');
+  audio.autoplay=true; audio.playsInline=true; audio.style.display='none';
+  document.body.appendChild(audio);
+  const pr={pc,audio,analyser:null,iceQueue:[]};
+  peers.set(seat,pr);
+  if(micStream) micStream.getTracks().forEach(t=>pc.addTrack(t,micStream));
+  pc.onicecandidate=e=>{
+    if(e.candidate) signalApi({action:'send',to:seat,type:'ice',data:e.candidate.toJSON(),muted:micMuted}).catch(()=>{});
+  };
+  pc.ontrack=e=>{
+    audio.srcObject=e.streams[0];
+    pr.analyser=makeAnalyser(e.streams[0]);
+    audio.play().catch(()=>{});
+  };
+  pc.onconnectionstatechange=()=>{
+    if(['failed','closed'].includes(pc.connectionState)) closePeer(seat);
+  };
+  return pr;
+}
+async function flushIce(pr){
+  while(pr.iceQueue.length){
+    try{ await pr.pc.addIceCandidate(pr.iceQueue.shift()); }catch(e){}
+  }
+}
+async function handleSignalMsg(m){
+  if(!voiceJoined || m.from===mySeat) return;
+  if(m.type==='bye'){ closePeer(m.from); return; }
+  const pr=ensurePeer(m.from);
+  try{
+    if(m.type==='offer'){
+      await pr.pc.setRemoteDescription(m.data);
+      await flushIce(pr);
+      const ans=await pr.pc.createAnswer();
+      await pr.pc.setLocalDescription(ans);
+      await signalApi({action:'send',to:m.from,type:'answer',data:pr.pc.localDescription.toJSON(),muted:micMuted});
+    }else if(m.type==='answer'){
+      if(pr.pc.signalingState==='have-local-offer'){
+        await pr.pc.setRemoteDescription(m.data);
+        await flushIce(pr);
+      }
+    }else if(m.type==='ice' && m.data){
+      if(pr.pc.remoteDescription) await pr.pc.addIceCandidate(m.data).catch(()=>{});
+      else pr.iceQueue.push(m.data);
+    }
+  }catch(e){ /* 單一 peer 失敗不影響牌局 */ }
+}
+async function connectToPeers(presence){
+  if(!voiceJoined || !view) return;
+  for(let seat=0;seat<4;seat++){
+    if(seat===mySeat) continue;
+    const p=view.players[seat];
+    const present=presence && presence[seat] && presence[seat].on;
+    if(!p || p.bot || !present){ if(peers.has(seat)) closePeer(seat); continue; }
+    // 座位號小的一方主動發 offer，避免雙方同時 offer 衝突
+    if(mySeat<seat && !peers.has(seat)){
+      const pr=ensurePeer(seat);
+      try{
+        const offer=await pr.pc.createOffer();
+        await pr.pc.setLocalDescription(offer);
+        await signalApi({action:'send',to:seat,type:'offer',data:pr.pc.localDescription.toJSON(),muted:micMuted});
+      }catch(e){ closePeer(seat); }
+    }
+  }
+}
+async function pollSignals(){
+  if(!voiceJoined || !code || !token) return;
+  try{
+    const r=await signalApi({action:'poll',since:signalSince,muted:micMuted});
+    for(const m of (r.messages||[])){
+      signalSince=Math.max(signalSince,m.id);
+      await handleSignalMsg(m);
+    }
+    if(r.seq!==undefined && !(r.messages||[]).length) signalSince=Math.max(signalSince,0);
+    await connectToPeers(r.voice||{});
+  }catch(e){}
+}
+async function joinVoice(){
+  if(!window.RTCPeerConnection || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    alert('此瀏覽器不支援語音對話，請用 Chrome / Safari 最新版並使用 https 網址'); return;
+  }
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  }catch(e){
+    alert('無法取得麥克風權限，請在瀏覽器允許麥克風後再試'); return;
+  }
+  voiceJoined=true; micMuted=false; voiceSeat=mySeat; signalSince=0;
+  localAnalyser=makeAnalyser(micStream);
+  updateMicUI();
+  try{
+    const r=await signalApi({action:'presence',muted:false,since:0});
+    signalSince=r.seq||0; // 只收加入之後的訊息，避免舊 offer
+    await connectToPeers(r.voice||{});
+  }catch(e){}
+  clearInterval(signalTimer);
+  signalTimer=setInterval(pollSignals,800);
+  pollSignals();
+}
+async function leaveVoice(notify=true){
+  if(notify && voiceJoined && code && token){
+    for(const seat of [...peers.keys()])
+      signalApi({action:'send',to:seat,type:'bye',data:null}).catch(()=>{});
+    signalApi({action:'leave'}).catch(()=>{});
+  }
+  voiceJoined=false;
+  clearInterval(signalTimer); signalTimer=null;
+  [...peers.keys()].forEach(closePeer);
+  speakingSeats.clear();
+  if(micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; }
+  localAnalyser=null;
+  updateMicUI();
+}
+$('micBtn').onclick=()=>{ voiceJoined?leaveVoice():joinVoice(); };
+$('muteBtn').onclick=()=>{
+  micMuted=!micMuted;
+  if(micStream) micStream.getAudioTracks().forEach(t=>{ t.enabled=!micMuted; });
+  updateMicUI();
+  if(voiceJoined) signalApi({action:'presence',muted:micMuted,since:signalSince}).catch(()=>{});
+};
+window.addEventListener('beforeunload',()=>{
+  if(voiceJoined && code && token){
+    try{ navigator.sendBeacon('/api/signal',new Blob(
+      [JSON.stringify({code,token,action:'leave'})],{type:'application/json'})); }catch(e){}
+  }
+});
 $('leaveBtn').onclick=async()=>{
   if(!confirm('確定離開牌桌？你的座位會由電腦接手。')) return;
+  await leaveVoice();
   try{ await api('/api/action',{code,token,type:'leave'}); }catch(e){}
   localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
   location.reload();
@@ -466,7 +686,9 @@ function nameplateHTML(seat){
   // 名牌顯示抓位座位（東/南/西/北家，整場固定）；門風（骰子決定）只在中央顯示自己的
   const wind=WINDS[g.grabSeats?g.grabSeats[seat]:seat]+'家';
   const isTurn=g.current===seat && view.phase==='playing';
-  return `<div class="pname${isTurn?' turn':''}">${wind} ${escapeHtml(p.name)}${p.bot?' 🤖':''}`+
+  const vInfo=view.voice&&view.voice[seat];
+  const vIcon=p.bot?' 🤖':(vInfo?(vInfo.muted?' 🔇':' 🎤'):'');
+  return `<div class="pname${isTurn?' turn':''}${speakingSeats.has(seat)?' speaking':''}" data-seat="${seat}">${wind} ${escapeHtml(p.name)}${vIcon}`+
     (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
     `　${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`;
 }
@@ -592,12 +814,14 @@ function render(){
     if(idx>=0){ drawn=hand.splice(idx,1)[0]; }
   }
   hand.sort((a,b)=>a-b);
-  $('myHand').innerHTML=hand.map(t=>
-    tileEl(t,'hand-tile',selectedTile===t?' selected':'')).join('')+
-    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(selectedTile===drawn?' selected':'')):'');
+  const forbidden=(canDiscard()&&g.myForbiddenDiscards)?g.myForbiddenDiscards:[];
+  const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+(forbidden.includes(t)?' forbidden-tile':'');
+  $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
+    (drawn!==null?tileEl(drawn,'hand-tile drawn'+tileCls(drawn)):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     el.onclick=()=>{
       const t=Number(el.dataset.tile);
+      if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
       else { selectedTile=t; beep(660,.05); render(); }
     };
@@ -611,8 +835,7 @@ function render(){
   const diceHtml=(g.dice&&g.opening)
     ? `<br><span class="dice">${g.dice.map(diceSVG).join('')}</span>${g.dice.join('+')}=${g.opening.sum}`+
       `｜開東家牆・右數${g.opening.stack}墩`+
-      `<br>你座位${WINDS[g.grabSeats?g.grabSeats[mySeat]:mySeat]}家・門風${WINDS[myWind]}・正花${myFlowers.join('/')}`+
-      (g.fairnessCommitment?`<br><span title="開局公布的洗牌雜湊，本局結束後公開牌牆驗證">洗牌驗證 ${g.fairnessCommitment.slice(0,12)}…</span>`:'')
+      `<br>你座位${WINDS[g.grabSeats?g.grabSeats[mySeat]:mySeat]}家・門風${WINDS[myWind]}・正花${myFlowers.join('/')}`
     : '';
   $('centerInfo').innerHTML=
     `${WINDS[g.windRound]}圈 第${g.handNumber}局｜底/台 ${view.settings.base}/${view.settings.tai}`+
@@ -639,6 +862,10 @@ function render(){
     else if(lastLog.includes(' 槓 ')||lastLog.includes('暗槓')||lastLog.includes('補槓')) speak('槓');
   }
   lastMeldCount=meldTotal;
+  if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
+    const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
+    if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
+  }
   if(g.lastDiscard){
     const key=g.handNumber+'-'+g.discards.flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
     if(key!==lastSpokenKey){ lastSpokenKey=key; speak(TILE_NAMES[g.lastDiscard.tile]); beep(440,.07,'triangle'); }
@@ -670,7 +897,7 @@ function renderActions(){
     });
   }
   box.innerHTML=h;
-  $('discardBtn').style.display=(canDiscard()&&selectedTile!==null)?'block':'none';
+  $('discardBtn').style.display=(canDiscard()&&selectedTile!==null&&!(g.myForbiddenDiscards||[]).includes(selectedTile))?'block':'none';
 }
 $('discardBtn').onclick=()=>{ if(selectedTile!==null) doDiscard(selectedTile); };
 
@@ -704,18 +931,6 @@ function renderLobby(){
     }catch(e){ alert(e.message); }
   };
 }
-async function verifyFairness(){
-  const f=view.game.fairnessReveal, el=$('verifyResult');
-  if(!f||!el) return;
-  if(!crypto.subtle){ el.textContent='此瀏覽器環境不支援 crypto.subtle，無法在本機驗證'; return; }
-  const data=new TextEncoder().encode(`mj1|${f.salt}|${f.dice.join(',')}|${f.wall.join(',')}`);
-  const buf=await crypto.subtle.digest('SHA-256',data);
-  const hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
-  el.textContent = hex===f.commitment
-    ? '✅ 驗證通過：公開的牌牆與開局雜湊一致，中途未換牌'
-    : '❌ 驗證失敗：牌牆與開局雜湊不一致';
-  el.style.color = hex===f.commitment ? '#7CFC9A' : '#ff8a8a';
-}
 function renderResult(){
   const g=view.game, r=g.result;
   let h='<h2 style="margin:0;text-align:center">'+(view.phase==='gameEnd'?'牌局結束':'本局結算')+'</h2>';
@@ -731,13 +946,6 @@ function renderResult(){
     }
   }
   h+='<div class="result-line">'+view.players.map((p,i)=>`${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}`).join('<br>')+'</div>';
-  if(g.fairnessReveal){
-    const f=g.fairnessReveal;
-    h+='<div class="result-line" style="font-size:13px;word-break:break-all">洗牌驗證<br>'+
-      '開局雜湊：'+f.commitment+'<br>salt：'+f.salt+'<br>'+
-      '牌牆順序（摸牌為反序）：'+f.wall.map(t=>TILE_NAMES[t]).join('、')+'</div>'+
-      '<button id="verifyBtn">驗證洗牌</button><div id="verifyResult" class="hint"></div>';
-  }
   if(view.phase==='handEnd'){
     h+= mySeat===view.hostSeat
       ? '<button id="nextBtn">下一局</button>'
@@ -748,7 +956,6 @@ function renderResult(){
       : '<div class="hint">等待桌主決定是否再開…</div>';
   }
   $('overlayCard').innerHTML=h;
-  const vb=$('verifyBtn'); if(vb) vb.onclick=verifyFairness;
   const nb=$('nextBtn'); if(nb) nb.onclick=()=>act({type:'nextHand'});
   const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
     try{ const d=await api('/api/start',{code,token,settings:settingsFromUI()}); lastHash=''; applyView(d.view); }
@@ -759,6 +966,14 @@ function renderResult(){
 function applyView(v){
   if(!v) return;
   view=v; mySeat=v.mySeat;
+  if(voiceJoined && voiceSeat!==-1 && voiceSeat!==mySeat){
+    // 抓位重排座位：關掉舊連線，用新座位重新加入語音（麥克風不用重開）
+    voiceSeat=mySeat; signalSince=0;
+    [...peers.keys()].forEach(closePeer);
+    signalApi({action:'presence',muted:micMuted,since:0})
+      .then(r=>{ signalSince=r.seq||0; return connectToPeers(r.voice||{}); })
+      .catch(()=>{});
+  }
   const hash=JSON.stringify(v);
   if(hash===lastHash) return;
   lastHash=hash;
