@@ -82,16 +82,16 @@
   #meldRight .melds, #meldRight .flowers { justify-content:center; }
 
   /* 牌牆：等比例 SVG 方環（meet 不拉伸，置中於桌面上方） */
-  #wallSvg { position:absolute; left:50%; top:41%; transform:translate(-50%,-50%);
-    width:min(94vw, 132dvh); aspect-ratio:16/10; height:auto; z-index:2; pointer-events:none; }
+  #wallSvg { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%);
+    width:min(70vw, 82dvh); aspect-ratio:1/1; height:auto; z-index:2; pointer-events:none; }
 
   /* 棄牌池：牆內、各家面前、朝向該玩家 */
   .pool { position:absolute; z-index:4; display:grid; grid-template-columns:repeat(6,auto);
     gap:2px; justify-content:center; align-content:start; pointer-events:none; }
   #poolBottom { bottom:calc(var(--handH) + 15.5dvh); left:50%; transform:translateX(-50%); }
-  #poolTop { top:19.5%; left:50%; transform:translateX(-50%) rotate(180deg); }
-  #poolLeft { left:32.5%; top:43%; transform:translate(-50%,-50%) rotate(90deg); }
-  #poolRight { right:32.5%; top:43%; transform:translate(50%,-50%) rotate(-90deg); }
+  #poolTop { top:17%; left:50%; transform:translateX(-50%) rotate(180deg); }
+  #poolLeft { left:37.5%; top:43%; transform:translate(-50%,-50%) rotate(90deg); }
+  #poolRight { right:37.5%; top:43%; transform:translate(50%,-50%) rotate(-90deg); }
 
   /* 牌面 */
   .tile { background:linear-gradient(180deg,#fffdf4,#f0e9d2); border-radius:11%;
@@ -118,7 +118,8 @@
   #centerInfo { background:#00000066; border:1px solid #ffffff33; border-radius:14px;
     padding:7px 20px; text-align:center; font-size:clamp(13px,2.6vmin,20px); line-height:1.45;
     box-shadow:0 4px 14px #0008; }
-  .dice { font-size:clamp(20px,4.2vmin,34px); letter-spacing:2px; vertical-align:-4px; }
+  .dice { display:inline-flex; gap:3px; vertical-align:-7px; margin-right:4px; }
+  .dice svg { width:clamp(20px,3.4vmin,28px); height:clamp(20px,3.4vmin,28px); }
   #turnArrow { font-size:clamp(18px,3.6vmin,30px); color:#ffcf3f; text-shadow:0 2px 6px #000;
     transition:transform .25s; line-height:1; }
   #log { font-size:clamp(11px,2vmin,15px); opacity:.9; text-align:center; max-width:60vw;
@@ -200,7 +201,7 @@
   <!-- 牌桌 -->
   <div id="table">
     <div class="felt"></div>
-    <svg id="wallSvg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+    <svg id="wallSvg" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
     <div class="meldbox" id="meldTop"></div>
     <div class="meldbox" id="meldLeft"></div>
     <div class="meldbox" id="meldRight"></div>
@@ -460,44 +461,47 @@ function poolHTML(seat){
     tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('');
 }
 function renderWalls(wallCount, opening){
-  // 等比例牌牆方環：viewBox 1600x1000 + meet，寬螢幕不拉伸。
-  // 四邊各 18 墩（真實牌牆），兩層往環外偏移。
-  // 開門由莊家三顆骰子決定（server 計算）：opening.seat 是開哪家的牆，
-  // opening.stackIndex 是從該家右邊數的墩位（0-based）。
-  // stacks 順序沿環順時針：上邊左->右、右邊上->下、下邊右->左、左邊下->上，
-  // 每邊第 0 墩正好是該玩家自己右手邊的角，所以 stackIndex 直接對應邊內位置。
-  const stacks=[]; // {x,y,w,h,ox,oy}
-  const TX0=382,TX1=1218,TY=158,BY=842,LX=348,RX=1252,SY0=205,SY1=795;
-  for(let i=0;i<18;i++){const cx=TX0+(TX1-TX0)*i/17;stacks.push({x:cx-24,y:TY-17,w:48,h:34,ox:0,oy:-6});}       // 上邊(對家) 左->右
-  for(let i=0;i<18;i++){const cy=SY0+(SY1-SY0)*i/17;stacks.push({x:RX-17,y:cy-15,w:34,h:30,ox:6,oy:0});}        // 右邊(下家) 上->下
-  for(let i=17;i>=0;i--){const cx=TX0+(TX1-TX0)*i/17;stacks.push({x:cx-24,y:BY-17,w:48,h:34,ox:0,oy:6});}      // 下邊(自己) 右->左
-  for(let i=17;i>=0;i--){const cy=SY0+(SY1-SY0)*i/17;stacks.push({x:LX-17,y:cy-15,w:34,h:30,ox:-6,oy:0});}      // 左邊(上家) 下->上
-  const TOTAL=stacks.length, FULL_TILES=80;
+  // 正方形牌牆環：viewBox 1000x1000，環置中不貼邊，每墩兩層。
+  // 四邊各 18 墩；stacks 沿環順時針：上左->右、右上->下、下右->左、左下->上，
+  // 每邊第 0 墩 = 該玩家右手邊角落，opening.stackIndex 直接對應。
+  const stacks=[]; const A=130,B=870; // 環邊中心線
+  for(let i=0;i<18;i++){const c=A+(B-A)*i/17;stacks.push({x:c-21,y:A-16,w:42,h:32,ox:0,oy:-7,side:0});}
+  for(let i=0;i<18;i++){const c=A+(B-A)*i/17;stacks.push({x:B-16,y:c-21,w:32,h:42,ox:7,oy:0,side:1});}
+  for(let i=17;i>=0;i--){const c=A+(B-A)*i/17;stacks.push({x:c-21,y:B-16,w:42,h:32,ox:0,oy:7,side:2});}
+  for(let i=17;i>=0;i--){const c=A+(B-A)*i/17;stacks.push({x:A-16,y:c-21,w:32,h:42,ox:-7,oy:0,side:3});}
+  const TOTAL=72, FULL_TILES=80;
   let filled=Math.round(TOTAL*Math.min(Math.max(wallCount,0),FULL_TILES)/FULL_TILES);
   filled=Math.max(0,Math.min(filled,TOTAL-4));
   const gap=TOTAL-filled;
-  // 開門墩位：opening.seat 相對自己轉成邊（rel 0=下/自己,1=右/下家,2=上/對家,3=左/上家）
-  // 邊在 stacks 的起始索引：上=0, 右=18, 下=36, 左=54
-  let OPEN=13; // 無骰子資料時的預設（舊版 server 相容）
+  let OPEN=13;
   if(opening && typeof opening.seat==='number'){
     const rel=(opening.seat-mySeat+4)%4;
-    const sideStart=[36,18,0,54][rel];
-    OPEN=sideStart+Math.min(Math.max(opening.stackIndex||0,0),17);
+    OPEN=[36,18,0,54][rel]+Math.min(Math.max(opening.stackIndex||0,0),17);
   }
-  const empty=new Set();
-  for(let k=0;k<gap;k++) empty.add((OPEN+k)%TOTAL);
+  const empty=new Set(); for(let k=0;k<gap;k++) empty.add((OPEN+k)%TOTAL);
   const tail=(OPEN-1+TOTAL)%TOTAL;
   let h='<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">'
-    +'<stop offset="0" stop-color="#9cc4ff"/><stop offset=".45" stop-color="#4a86dd"/>'
-    +'<stop offset="1" stop-color="#1c4480"/></linearGradient></defs>';
+    +'<stop offset="0" stop-color="#cfe4ff"/><stop offset=".35" stop-color="#6ea3e8"/>'
+    +'<stop offset=".55" stop-color="#3d74c4"/><stop offset="1" stop-color="#1c4480"/></linearGradient></defs>';
   stacks.forEach((st,i)=>{
     if(empty.has(i)) return;
-    const stroke=i===tail?'#ffcf3f':'#dfe9f7', sw=i===tail?3.2:1.6;
-    h+=`<rect x="${st.x.toFixed(1)}" y="${st.y.toFixed(1)}" width="${st.w}" height="${st.h}" rx="5" fill="#14356e" stroke="${stroke}" stroke-width="${sw}"/>`;
-    h+=`<rect x="${(st.x+st.ox).toFixed(1)}" y="${(st.y+st.oy).toFixed(1)}" width="${st.w}" height="${st.h}" rx="5" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
-    h+=`<rect x="${(st.x+st.ox+5).toFixed(1)}" y="${(st.y+st.oy+4).toFixed(1)}" width="${st.w-10}" height="5" rx="2.5" fill="#ffffff55"/>`;
+    const stroke=i===tail?'#ffcf3f':'#10294f', sw=i===tail?3.4:1.8;
+    // 下層（往環外偏移）+ 上層，兩層之間深色分界
+    h+=`<rect x="${st.x+st.ox}" y="${st.y+st.oy}" width="${st.w}" height="${st.h}" rx="5" fill="#14356e" stroke="${stroke}" stroke-width="${sw}"/>`;
+    h+=`<rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="5" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
+    // 兩張疊墩的水平分界線
+    if(st.side%2===0) h+=`<line x1="${st.x+3}" y1="${st.y+st.h/2}" x2="${st.x+st.w-3}" y2="${st.y+st.h/2}" stroke="#10294f" stroke-width="2.4"/>`;
+    else h+=`<line x1="${st.x+st.w/2}" y1="${st.y+3}" x2="${st.x+st.w/2}" y2="${st.y+st.h-3}" stroke="#10294f" stroke-width="2.4"/>`;
+    h+=`<rect x="${st.x+5}" y="${st.y+3}" width="${st.w-10}" height="4" rx="2" fill="#ffffff66"/>`;
   });
   $('wallSvg').innerHTML=h;
+}
+function diceSVG(d){
+  const P={1:[[50,50]],2:[[28,28],[72,72]],3:[[24,24],[50,50],[76,76]],
+    4:[[28,28],[72,28],[28,72],[72,72]],5:[[24,24],[76,24],[50,50],[24,76],[76,76]],
+    6:[[28,22],[72,22],[28,50],[72,50],[28,78],[72,78]]}[d]||[];
+  return `<svg viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="18" fill="#fffdf4" stroke="#8a7f5c" stroke-width="4"/>`+
+    P.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="11" fill="${d===1?'#d92b2b':'#222'}"/>`).join('')+'</svg>';
 }
 
 function render(){
@@ -542,9 +546,8 @@ function render(){
   const rel=(g.current-mySeat+4)%4;
   $('turnArrow').style.transform='rotate('+[180,90,0,270][rel]+'deg)';
   $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
-  const DICE_FACES=['⚀','⚁','⚂','⚃','⚄','⚅'];
   const diceHtml=(g.dice&&g.opening)
-    ? `<br><span class="dice">${g.dice.map(d=>DICE_FACES[d-1]).join('')}</span> ${g.dice.join('+')}=${g.opening.sum}`+
+    ? `<br><span class="dice">${g.dice.map(diceSVG).join('')}</span>${g.dice.join('+')}=${g.opening.sum}`+
       `｜開${WINDS[(g.opening.seat-g.dealer+4)%4]}家牆・右數${g.opening.stack}墩`
     : '';
   $('centerInfo').innerHTML=
