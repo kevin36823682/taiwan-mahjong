@@ -163,6 +163,11 @@
     align-items:center; justify-content:center; padding:14px; }
   .overlay .card { max-height:92dvh; overflow:auto; }
   .result-line { line-height:1.7; font-size:16px; }
+  #grabBanner { position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); z-index:60;
+    background:#000000cc; border:2px solid #ffcf3f; border-radius:16px; padding:18px 28px;
+    color:#fff; text-align:center; font-size:clamp(17px,3.2vmin,26px); line-height:1.7;
+    display:none; pointer-events:none; box-shadow:0 8px 32px #000a; }
+  #grabBanner b { color:#ffcf3f; }
   .tai-tag { background:#ffffff22; border-radius:8px; padding:2px 8px; margin:2px;
     display:inline-block; font-size:14px; }
   /* 較窄的橫向螢幕（如 1920x1080）：牌略縮、棄牌池外移，避免與副露/中央重疊 */
@@ -244,6 +249,7 @@
     <div class="layer seatbox" id="seatBottom"></div>
     <div id="myHand"></div>
   </div>
+  <div id="grabBanner"></div>
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
   <div id="toolbar" style="display:none">
     <button id="voiceBtn" class="secondary">🔊 語音開</button>
@@ -376,7 +382,7 @@ function tileEl(t, cls, extra){
 
 /* ===== 狀態 ===== */
 let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
-let voiceOn=true, audioCtx=null, lastSpokenKey='', lastMeldCount=0;
+let voiceOn=true, audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='';
 
 function beep(freq,dur,type){
   try{
@@ -457,7 +463,8 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<'
 function nameplateHTML(seat){
   const g=view.game, p=view.players[seat];
   if(!p) return '<div class="pname">等待加入…</div>';
-  const wind=WINDS[g.seatWinds?g.seatWinds[seat]:(seat-(g.opening?g.opening.seat:g.dealer)+4)%4];
+  // 名牌顯示抓位座位（東/南/西/北家，整場固定）；門風（骰子決定）只在中央顯示自己的
+  const wind=WINDS[g.grabSeats?g.grabSeats[seat]:seat]+'家';
   const isTurn=g.current===seat && view.phase==='playing';
   return `<div class="pname${isTurn?' turn':''}">${wind} ${escapeHtml(p.name)}${p.bot?' 🤖':''}`+
     (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
@@ -604,13 +611,24 @@ function render(){
   const diceHtml=(g.dice&&g.opening)
     ? `<br><span class="dice">${g.dice.map(diceSVG).join('')}</span>${g.dice.join('+')}=${g.opening.sum}`+
       `｜開東家牆・右數${g.opening.stack}墩`+
-      `<br>你門風${WINDS[myWind]}・正花${myFlowers.join('/')}`
+      `<br>你座位${WINDS[g.grabSeats?g.grabSeats[mySeat]:mySeat]}家・門風${WINDS[myWind]}・正花${myFlowers.join('/')}`+
+      (g.fairnessCommitment?`<br><span title="開局公布的洗牌雜湊，本局結束後公開牌牆驗證">洗牌驗證 ${g.fairnessCommitment.slice(0,12)}…</span>`:'')
     : '';
   $('centerInfo').innerHTML=
     `${WINDS[g.windRound]}圈 第${g.handNumber}局｜底/台 ${view.settings.base}/${view.settings.tai}`+
     `${view.settings.ligu?'｜哩咕哩咕':''}<br>牌牆剩 ${g.wallCount} 張`+
     (view.phase==='playing'?`｜輪到 ${escapeHtml(view.players[g.current].name)}`:'')+diceHtml;
   $('log').textContent=view.log.length?view.log[view.log.length-1]:'';
+  // 抓位結果：開局顯示約 5 秒（座位整場固定，東家莊；門風另由骰子決定）
+  if(view.phase==='playing' && g.handNumber===1 && g.grabId && shownGrabId!==g.grabId){
+    shownGrabId=g.grabId;
+    const b=$('grabBanner');
+    b.innerHTML='<b>抓位結果</b><br>'+view.players.map((p,i)=>
+      `${WINDS[g.grabSeats?g.grabSeats[i]:i]}家 ${escapeHtml(p.name)}${i===g.dealer?'（莊）':''}`).join('　')+
+      '<br><span style="font-size:.72em">座位整場固定；門風/正花由每局骰子決定</span>';
+    b.style.display='block';
+    setTimeout(()=>{ b.style.display='none'; },5000);
+  }
   renderActions();
   // 語音：棄牌唸牌名；吃/碰只唸吃/碰
   const meldTotal=g.melds.reduce((s,m)=>s+m.length,0);
@@ -686,6 +704,18 @@ function renderLobby(){
     }catch(e){ alert(e.message); }
   };
 }
+async function verifyFairness(){
+  const f=view.game.fairnessReveal, el=$('verifyResult');
+  if(!f||!el) return;
+  if(!crypto.subtle){ el.textContent='此瀏覽器環境不支援 crypto.subtle，無法在本機驗證'; return; }
+  const data=new TextEncoder().encode(`mj1|${f.salt}|${f.dice.join(',')}|${f.wall.join(',')}`);
+  const buf=await crypto.subtle.digest('SHA-256',data);
+  const hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  el.textContent = hex===f.commitment
+    ? '✅ 驗證通過：公開的牌牆與開局雜湊一致，中途未換牌'
+    : '❌ 驗證失敗：牌牆與開局雜湊不一致';
+  el.style.color = hex===f.commitment ? '#7CFC9A' : '#ff8a8a';
+}
 function renderResult(){
   const g=view.game, r=g.result;
   let h='<h2 style="margin:0;text-align:center">'+(view.phase==='gameEnd'?'牌局結束':'本局結算')+'</h2>';
@@ -701,6 +731,13 @@ function renderResult(){
     }
   }
   h+='<div class="result-line">'+view.players.map((p,i)=>`${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}`).join('<br>')+'</div>';
+  if(g.fairnessReveal){
+    const f=g.fairnessReveal;
+    h+='<div class="result-line" style="font-size:13px;word-break:break-all">洗牌驗證<br>'+
+      '開局雜湊：'+f.commitment+'<br>salt：'+f.salt+'<br>'+
+      '牌牆順序（摸牌為反序）：'+f.wall.map(t=>TILE_NAMES[t]).join('、')+'</div>'+
+      '<button id="verifyBtn">驗證洗牌</button><div id="verifyResult" class="hint"></div>';
+  }
   if(view.phase==='handEnd'){
     h+= mySeat===view.hostSeat
       ? '<button id="nextBtn">下一局</button>'
@@ -711,6 +748,7 @@ function renderResult(){
       : '<div class="hint">等待桌主決定是否再開…</div>';
   }
   $('overlayCard').innerHTML=h;
+  const vb=$('verifyBtn'); if(vb) vb.onclick=verifyFairness;
   const nb=$('nextBtn'); if(nb) nb.onclick=()=>act({type:'nextHand'});
   const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
     try{ const d=await api('/api/start',{code,token,settings:settingsFromUI()}); lastHash=''; applyView(d.view); }
