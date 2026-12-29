@@ -524,7 +524,9 @@
       <button id="muteBtn" class="secondary" style="display:none">🔇 靜音</button>
       <select id="callVoiceSelect" title="麻將喊牌聲音">
         <option value="female">👩 女聲</option>
+        <option value="lively">🌸 活潑女聲</option>
         <option value="male">👨 男聲</option>
+        <option value="deep">🕶️ 低沉男聲</option>
         <option value="off">🔇 喊牌關</option>
       </select>
       <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
@@ -685,18 +687,30 @@ let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
 let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
-let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | male | off
+let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | lively | male | deep | off
+if(!['female','lively','male','deep','off'].includes(callVoice)) callVoice='female';
+/* 喊牌聲音變化：都用裝置內建中文語音（優先 zh-TW 台灣腔），只調音高/語速，不用錄音 */
+const CALL_VOICE_STYLES={
+  female:{pitch:1.15,rate:1.15,male:false},  // 女聲
+  lively:{pitch:1.5, rate:1.35,male:false},  // 活潑女聲：音高較高、語速較快
+  male:  {pitch:0.7, rate:1.05,male:true},   // 男聲
+  deep:  {pitch:0.5, rate:0.9, male:true},   // 低沉男聲：音高較低、語速較慢
+};
 let ttsVoices=[];
 function refreshTtsVoices(){ try{ ttsVoices=speechSynthesis.getVoices()||[]; }catch(e){} }
 if(window.speechSynthesis){ refreshTtsVoices(); speechSynthesis.onvoiceschanged=refreshTtsVoices; }
 function pickTtsVoice(){
-  const zh=ttsVoices.filter(v=>/^zh([-_]|$)/i.test(v.lang));
-  const pool=zh.length?zh:ttsVoices;
   const femaleNames=/婷婷|美佳|雅婷|曉辰|曉曉|小曉|HsiaoChen|HsiaoYu|Xiaoxiao|Mei-Jia|Yating|Ting-Ting|female|woman/i;
   const maleNames=/志偉|雲哲|康康|曉宇|YunJhe|Kangkang|Zhiwei|male|man/i;
-  const want=callVoice==='male'?maleNames:femaleNames;
-  return pool.find(v=>want.test(v.name)) ||
-    pool.find(v=>/zh[-_]TW/i.test(v.lang)) || pool[0] || null;
+  const style=CALL_VOICE_STYLES[callVoice]||CALL_VOICE_STYLES.female;
+  const want=style.male?maleNames:femaleNames;
+  // 台灣腔優先：先在 zh-TW 聲音裡找對應男女聲；沒有就用任一 zh-TW 聲音靠音高區分，
+  // 不為了男女聲改用大陸腔；裝置完全沒有 zh-TW 才退到其他中文聲音。
+  const tw=ttsVoices.filter(v=>/^zh[-_]TW/i.test(v.lang));
+  if(tw.length) return tw.find(v=>want.test(v.name)) || tw[0];
+  const zh=ttsVoices.filter(v=>/^zh([-_]|$)/i.test(v.lang));
+  const pool=zh.length?zh:ttsVoices;
+  return pool.find(v=>want.test(v.name)) || pool[0] || null;
 }
 
 function beep(freq,dur,type){
@@ -710,13 +724,13 @@ function beep(freq,dur,type){
   }catch(e){}
 }
 function speak(text){
-  if(callVoice==='off' || !window.speechSynthesis) return;
+  if(callVoice==='off') return;
+  if(!window.speechSynthesis) return;
   try{
     const u=new SpeechSynthesisUtterance(text);
-    u.lang='zh-TW'; u.rate=1.15;
+    const style=CALL_VOICE_STYLES[callVoice]||CALL_VOICE_STYLES.female;
+    u.lang='zh-TW'; u.rate=style.rate; u.pitch=style.pitch;
     const v=pickTtsVoice(); if(v) u.voice=v;
-    // 裝置沒有對應男女聲時，用音高區分：女聲略高、男聲明顯降低
-    u.pitch=callVoice==='male'?0.7:1.15;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   }catch(e){}
 }
@@ -845,7 +859,7 @@ $('callVoiceSelect').onchange=()=>{
   callVoice=$('callVoiceSelect').value;
   localStorage.setItem('mj_call_voice',callVoice);
   if(callVoice==='off'){ if(window.speechSynthesis) speechSynthesis.cancel(); }
-  else speak(callVoice==='male'?'男聲':'女聲');
+  else speak('吃'); // 切換試播
 };
 /* 右上角開闔式選單：每次載入／進房間預設收合（只留「☰ 設定」不擋牌桌），
    點按展開／收合，不記住展開狀態；房間代碼不受影響、永遠顯示。 */
