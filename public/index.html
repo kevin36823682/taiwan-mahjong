@@ -461,17 +461,35 @@ function poolHTML(seat){
     tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('');
 }
 function renderWalls(wallCount, opening){
-  // 正方形牌牆環：viewBox 1000x1000，環置中不貼邊，每墩兩層。
-  // 四邊各 18 墩；stacks 沿環順時針：上左->右、右上->下、下右->左、左下->上，
+  // 透視梯形牌牆：四邊各 18 墩共 72 墩，上邊短、下邊寬、左右斜邊。
+  // 剩牌是連續一段：剩餘墩數 = ceil(wallCount/2)，從開門處往後是空的
+  // （已被抓走），不把剩牌攤滿整圈；72 張時只剩 36 墩 = 半圈，
+  // 必有一家面前整段被抓完。牆尾（補花端）在開門前一墩，金邊標示。
+  // stacks 順序：上(左->右) 右(上->下) 下(右->左) 左(下->上)，
   // 每邊第 0 墩 = 該玩家右手邊角落，opening.stackIndex 直接對應。
-  const stacks=[]; const A=130,B=870; // 環邊中心線
-  for(let i=0;i<18;i++){const c=A+(B-A)*i/17;stacks.push({x:c-21,y:A-16,w:42,h:32,ox:0,oy:-7,side:0});}
-  for(let i=0;i<18;i++){const c=A+(B-A)*i/17;stacks.push({x:B-16,y:c-21,w:32,h:42,ox:7,oy:0,side:1});}
-  for(let i=17;i>=0;i--){const c=A+(B-A)*i/17;stacks.push({x:c-21,y:B-16,w:42,h:32,ox:0,oy:7,side:2});}
-  for(let i=17;i>=0;i--){const c=A+(B-A)*i/17;stacks.push({x:A-16,y:c-21,w:32,h:42,ox:-7,oy:0,side:3});}
-  const TOTAL=72, FULL_TILES=80;
-  let filled=Math.round(TOTAL*Math.min(Math.max(wallCount,0),FULL_TILES)/FULL_TILES);
-  filled=Math.max(0,Math.min(filled,TOTAL-4));
+  const TL=[205,150],TR=[795,150],BR=[925,775],BL=[75,775];
+  const sides=[
+    {a:TL,b:TR},              // 上：左->右（對家右手邊在左）
+    {a:TR,b:BR},              // 右：上->下（右家右手邊在上）
+    {a:BR,b:BL},              // 下：右->左（自己右手邊在右）
+    {a:BL,b:TL},              // 左：下->上（左家右手邊在下）
+  ];
+  const stacks=[];
+  sides.forEach((sd,side)=>{
+    const dx=sd.b[0]-sd.a[0], dy=sd.b[1]-sd.a[1];
+    const len=Math.hypot(dx,dy), slot=len/18;
+    const ang=Math.atan2(dy,dx)*180/Math.PI;
+    for(let i=0;i<18;i++){
+      const t=(i+0.5)/18;
+      const cx=sd.a[0]+dx*t, cy=sd.a[1]+dy*t;
+      // 透視：越靠近畫面下方墩越大；同一邊內尺寸一致、旋轉對齊邊線
+      const scale=0.90+0.20*(cy/1000);
+      const w=slot*0.94*scale, h=w*0.70;
+      stacks.push({cx,cy,w,h,ang,side});
+    }
+  });
+  const TOTAL=72;
+  const filled=Math.max(0,Math.min(TOTAL,Math.ceil(Math.max(wallCount,0)/2)));
   const gap=TOTAL-filled;
   let OPEN=13;
   if(opening && typeof opening.seat==='number'){
@@ -481,18 +499,21 @@ function renderWalls(wallCount, opening){
   const empty=new Set(); for(let k=0;k<gap;k++) empty.add((OPEN+k)%TOTAL);
   const tail=(OPEN-1+TOTAL)%TOTAL;
   let h='<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">'
-    +'<stop offset="0" stop-color="#cfe4ff"/><stop offset=".35" stop-color="#6ea3e8"/>'
+    +'<stop offset="0" stop-color="#d7e9ff"/><stop offset=".35" stop-color="#6ea3e8"/>'
     +'<stop offset=".55" stop-color="#3d74c4"/><stop offset="1" stop-color="#1c4480"/></linearGradient></defs>';
   stacks.forEach((st,i)=>{
     if(empty.has(i)) return;
     const stroke=i===tail?'#ffcf3f':'#10294f', sw=i===tail?3.4:1.8;
-    // 下層（往環外偏移）+ 上層，兩層之間深色分界
-    h+=`<rect x="${st.x+st.ox}" y="${st.y+st.oy}" width="${st.w}" height="${st.h}" rx="5" fill="#14356e" stroke="${stroke}" stroke-width="${sw}"/>`;
-    h+=`<rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="5" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
-    // 兩張疊墩的水平分界線
-    if(st.side%2===0) h+=`<line x1="${st.x+3}" y1="${st.y+st.h/2}" x2="${st.x+st.w-3}" y2="${st.y+st.h/2}" stroke="#10294f" stroke-width="2.4"/>`;
-    else h+=`<line x1="${st.x+st.w/2}" y1="${st.y+3}" x2="${st.x+st.w/2}" y2="${st.y+st.h-3}" stroke="#10294f" stroke-width="2.4"/>`;
-    h+=`<rect x="${st.x+5}" y="${st.y+3}" width="${st.w-10}" height="4" rx="2" fill="#ffffff66"/>`;
+    const x=st.cx-st.w/2, y=st.cy-st.h/2;
+    // 往環外偏移方向（離中心）
+    const ox=(st.cx-500)/500*6, oy=(st.cy-460)/460*6;
+    h+=`<g transform="rotate(${st.ang.toFixed(1)} ${st.cx.toFixed(1)} ${st.cy.toFixed(1)})">`;
+    // 下層牌（深藍）+ 白色側邊 + 上層藍背
+    h+=`<rect x="${(x+ox).toFixed(1)}" y="${(y+oy).toFixed(1)}" width="${st.w.toFixed(1)}" height="${st.h.toFixed(1)}" rx="4" fill="#14356e" stroke="${stroke}" stroke-width="${sw}"/>`;
+    h+=`<rect x="${x.toFixed(1)}" y="${(y+st.h*0.62).toFixed(1)}" width="${st.w.toFixed(1)}" height="${(st.h*0.38).toFixed(1)}" rx="3" fill="#f4efe0" stroke="${stroke}" stroke-width="${sw}"/>`;
+    h+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${st.w.toFixed(1)}" height="${(st.h*0.66).toFixed(1)}" rx="4" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
+    h+=`<rect x="${(x+4).toFixed(1)}" y="${(y+3).toFixed(1)}" width="${(st.w-8).toFixed(1)}" height="4" rx="2" fill="#ffffff66"/>`;
+    h+='</g>';
   });
   $('wallSvg').innerHTML=h;
 }
