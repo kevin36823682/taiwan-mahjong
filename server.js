@@ -387,7 +387,7 @@ function resolveClaims(room) {
     const combo = resp.combo;
     for (const t of combo) removeTiles(g.hands[seat], t, 1);
     const tiles = combo.concat(tile).sort((a, b) => a - b);
-    g.melds[seat].push({ type: 'chow', tiles, from });
+    g.melds[seat].push({ type: 'chow', tiles, from, claimed: tile }); // claimed=被吃的那張，顯示放中間
     log(room, room.players[seat].name + ' 吃 ' + TILE_NAMES[tile]);
     g.current = seat; g.drawnTile = null; g.turnPhase = 'discard';
     maybeBotAct(room);
