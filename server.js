@@ -1,0 +1,732 @@
+'use strict';
+/* 台灣16張麻將 — 伺服器權威版（純 Node，無外部相依）
+   牌編碼: 0-8 筒1-9, 9-17 條1-9, 18-26 萬1-9, 27-30 東南西北, 31-33 中發白, 34-41 花(春夏秋冬梅蘭竹菊)
+*/
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const BOT_DELAY = Number(process.env.BOT_DELAY_MS || 1000);
+const rooms = new Map();
+const WINDS = ['東', '南', '西', '北'];
+const TILE_NAMES = [];
+for (let i = 1; i <= 9; i++) TILE_NAMES.push(i + '筒');
+for (let i = 1; i <= 9; i++) TILE_NAMES.push(i + '條');
+for (let i = 1; i <= 9; i++) TILE_NAMES.push(i + '萬');
+TILE_NAMES.push('東風', '南風', '西風', '北風', '紅中', '發財', '白板',
+  '春', '夏', '秋', '冬', '梅', '蘭', '竹', '菊');
+
+function uid() { return crypto.randomBytes(16).toString('hex'); }
+function roomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c;
+  do { c = Array.from({ length: 6 }, () => chars[crypto.randomInt(chars.length)]).join(''); }
+  while (rooms.has(c));
+  return c;
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function buildWall() {
+  const w = [];
+  for (let t = 0; t < 34; t++) for (let k = 0; k < 4; k++) w.push(t);
+  for (let t = 34; t < 42; t++) w.push(t);
+  return shuffle(w); // 144 張
+}
+const sortHand = h => h.sort((a, b) => a - b);
+function counts(hand) {
+  const c = new Array(34).fill(0);
+  for (const t of hand) if (t < 34) c[t]++;
+  return c;
+}
+
+/* ---------- 胡牌判定：5 面子 + 1 將（已亮面子計入） ---------- */
+function canFormSets(c, setsNeeded) {
+  if (setsNeeded === 0) return c.every(v => v === 0);
+  let i = c.findIndex(v => v > 0);
+  if (i === -1) return setsNeeded === 0;
+  // 刻子
+  if (c[i] >= 3) {
+    c[i] -= 3;
+    if (canFormSets(c, setsNeeded - 1)) { c[i] += 3; return true; }
+    c[i] += 3;
+  }
+  // 順子（僅數牌）
+  if (i < 27 && i % 9 <= 6 && c[i + 1] > 0 && c[i + 2] > 0) {
+    c[i]--; c[i + 1]--; c[i + 2]--;
+    if (canFormSets(c, setsNeeded - 1)) { c[i]++; c[i + 1]++; c[i + 2]++; return true; }
+    c[i]++; c[i + 1]++; c[i + 2]++;
+  }
+  return false;
+}
+function isWinning(hand, meldCount, ligu) {
+  const c = counts(hand);
+  if (ligu && meldCount === 0) {
+    // 哩咕哩咕：八對（16 張，含摸入 17 張時其中一組三張視為一對+單吊？採嚴格八對+將）
+    const pairs = c.filter(v => v >= 2).length;
+    const total = hand.filter(t => t < 34).length;
+    if (total === 17 && pairs === 8) return 'ligu';
+  }
+  const setsNeeded = 5 - meldCount;
+  if (setsNeeded < 0) return false;
+  for (let p = 0; p < 34; p++) {
+    if (c[p] >= 2) {
+      c[p] -= 2;
+      const cc = c.slice();
+      if (canFormSets(cc, setsNeeded)) { c[p] += 2; return 'standard'; }
+      c[p] += 2;
+    }
+  }
+  return false;
+}
+
+/* ---------- 台數計算（常見台，見 README） ---------- */
+function calcTai(room, seat, winType, selfDraw) {
+  const g = room.game;
+  const list = [];
+  const add = (name, tai) => { if (tai > 0) list.push({ name, tai }); };
+  const melds = g.melds[seat];
+  const hand = g.hands[seat];
+  const allTiles = hand.concat(melds.flatMap(m => m.tiles));
+  const c = counts(allTiles);
+  if (winType === 'ligu') add('哩咕哩咕', 8);
+  if (seat === g.dealer) add(g.dealerStreak > 0 ? `莊家連${g.dealerStreak}拉${g.dealerStreak}` : '莊家', 1 + g.dealerStreak * 2);
+  const openMelds = melds.filter(m => m.type !== 'ankan');
+  if (openMelds.length === 0) add('門清', 1);
+  if (selfDraw) add('自摸', 1);
+  if (openMelds.length === 0 && selfDraw) add('門清自摸加台', 1);
+  if (!selfDraw && melds.length === 5) add('全求人', 2);
+  // 花：正花 1 台；集滿四季/四君子 2 台
+  const seatWind = (seat - g.dealer + 4) % 4;
+  const fl = g.flowers[seat];
+  let flowerTai = 0;
+  for (const f of fl) {
+    const idx = f - 34;
+    if (idx % 4 === seatWind) flowerTai += 1;
+  }
+  if ([34, 35, 36, 37].every(f => fl.includes(f))) flowerTai += 2;
+  if ([38, 39, 40, 41].every(f => fl.includes(f))) flowerTai += 2;
+  add('花', flowerTai);
+  // 三元 / 風刻
+  for (let t = 31; t <= 33; t++) if (c[t] >= 3) add(TILE_NAMES[t], 1);
+  if (c[27 + seatWind] >= 3) add('門風', 1);
+  if (c[27 + g.windRound] >= 3) add('圈風', 1);
+  // 碰碰胡：全刻子（將除外，簡化判定：無順子可能 — 以手牌刻子結構檢查）
+  if (winType === 'standard') {
+    const hc = counts(hand);
+    let pairs = 0, ok = true;
+    for (let t = 0; t < 34; t++) {
+      if (hc[t] === 2 || hc[t] === 5) pairs++;
+      else if (hc[t] % 3 !== 0) { ok = false; break; }
+    }
+    if (ok && pairs === 1 && melds.every(m => m.type !== 'chow')) add('碰碰胡', 4);
+  }
+  // 混一色 / 清一色
+  const suits = new Set(allTiles.filter(t => t < 27).map(t => Math.floor(t / 9)));
+  const hasHonor = allTiles.some(t => t >= 27 && t < 34);
+  if (suits.size === 1 && !hasHonor) add('清一色', 8);
+  else if (suits.size === 1 && hasHonor) add('混一色', 4);
+  else if (suits.size === 0 && hasHonor) add('字一色', 16);
+  const total = list.reduce((s, x) => s + x.tai, 0);
+  return { list, total };
+}
+
+/* ---------- 房間與牌局 ---------- */
+function newRoom(name, settings) {
+  const code = roomCode();
+  const room = {
+    code,
+    settings: sanitizeSettings(settings),
+    phase: 'lobby', // lobby | playing | handEnd | gameEnd
+    players: [null, null, null, null],
+    hostSeat: 0,
+    game: null,
+    log: [],
+    createdAt: Date.now(),
+  };
+  const token = uid();
+  room.players[0] = { token, name: cleanName(name), bot: false };
+  rooms.set(code, room);
+  return { room, token, seat: 0 };
+}
+function cleanName(n) { return String(n || '玩家').slice(0, 12) || '玩家'; }
+function sanitizeSettings(s) {
+  s = s || {};
+  const base = [30, 100, 300, 500, 1000].includes(Number(s.base)) ? Number(s.base) : 300;
+  const tai = [10, 20, 100, 50, 200].includes(Number(s.tai)) ? Number(s.tai) : 100;
+  const rounds = [1, 2, 3, 4].includes(Number(s.rounds)) ? Number(s.rounds) : 1;
+  return { base, tai, rounds, ligu: !!s.ligu };
+}
+function seatOf(room, token) {
+  return room.players.findIndex(p => p && p.token === token);
+}
+function log(room, msg) {
+  room.log.push(msg);
+  if (room.log.length > 60) room.log.shift();
+}
+
+function startGame(room) {
+  // 補電腦
+  for (let i = 0; i < 4; i++) {
+    if (!room.players[i]) room.players[i] = { token: uid(), name: '電腦' + (i + 1), bot: true };
+  }
+  // 抓位：隨機東南西北，東家莊
+  const seats = shuffle([0, 1, 2, 3]); // seats[wind] = player index
+  const players = room.players.slice();
+  room.players = seats.map(i => players[i]);
+  room.hostSeat = room.players.findIndex(p => !p.bot);
+  room.game = {
+    dealer: 0, dealerStreak: 0, windRound: 0, handNumber: 1,
+    scores: [0, 0, 0, 0],
+    wall: [], hands: [[], [], [], []], melds: [[], [], [], []],
+    discards: [[], [], [], []], flowers: [[], [], [], []],
+    current: 0, drawnTile: null, lastDiscard: null,
+    turnPhase: 'discard', claims: null, result: null, grabbed: true,
+  };
+  log(room, '抓位完成：' + room.players.map((p, i) => WINDS[i] + '家 ' + p.name).join('、') + '，東家莊');
+  startHand(room);
+}
+
+function drawTile(room, seat) {
+  const g = room.game;
+  // 摸牌（含補花：花放一旁，從牌尾補）
+  while (g.wall.length > 0) {
+    const t = g.wall.pop();
+    if (t >= 34) {
+      g.flowers[seat].push(t);
+      log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[t]);
+      continue;
+    }
+    g.hands[seat].push(t);
+    return t;
+  }
+  return null;
+}
+
+function startHand(room) {
+  const g = room.game;
+  g.wall = buildWall();
+  g.hands = [[], [], [], []];
+  g.melds = [[], [], [], []];
+  g.discards = [[], [], [], []];
+  g.flowers = [[], [], [], []];
+  g.lastDiscard = null;
+  g.claims = null;
+  g.result = null;
+  // 發牌 16 張（含補花）
+  for (let i = 0; i < 16; i++)
+    for (let s = 0; s < 4; s++) drawTile(room, s);
+  for (let s = 0; s < 4; s++) sortHand(g.hands[s]);
+  // 莊家多摸一張先打
+  g.current = g.dealer;
+  const t = drawTile(room, g.dealer);
+  g.drawnTile = t;
+  g.turnPhase = 'discard';
+  room.phase = 'playing';
+  log(room, `${WINDS[g.windRound]}圈第${g.handNumber}局，莊家 ${room.players[g.dealer].name}` +
+    (g.dealerStreak ? `（連${g.dealerStreak}）` : ''));
+  maybeBotAct(room);
+}
+
+function nextDraw(room) {
+  const g = room.game;
+  g.current = (g.current + 1) % 4;
+  if (g.wall.length <= 16) { // 留 16 張流局（常見規則）
+    endHandDraw(room);
+    return;
+  }
+  const t = drawTile(room, g.current);
+  if (t === null) { endHandDraw(room); return; }
+  g.drawnTile = t;
+  g.turnPhase = 'discard';
+  maybeBotAct(room);
+}
+
+function selfKongOptions(room, seat) {
+  const g = room.game;
+  const opts = [];
+  const c = counts(g.hands[seat]);
+  for (let t = 0; t < 34; t++) if (c[t] === 4) opts.push({ kind: 'ankan', tile: t });
+  for (const m of g.melds[seat]) {
+    if (m.type === 'pong' && g.hands[seat].includes(m.tiles[0]))
+      opts.push({ kind: 'addedKong', tile: m.tiles[0] });
+  }
+  return opts;
+}
+
+function doDiscard(room, seat, tile) {
+  const g = room.game;
+  const idx = g.hands[seat].indexOf(tile);
+  if (idx === -1) return false;
+  g.hands[seat].splice(idx, 1);
+  sortHand(g.hands[seat]);
+  g.drawnTile = null;
+  g.discards[seat].push(tile);
+  g.lastDiscard = { tile, from: seat };
+  log(room, room.players[seat].name + ' 打 ' + TILE_NAMES[tile]);
+  // 計算可宣告者
+  const claims = {};
+  for (let s = 0; s < 4; s++) {
+    if (s === seat) continue;
+    const acts = [];
+    if (isWinning(g.hands[s].concat(tile), g.melds[s].length, room.settings.ligu)) acts.push('win');
+    const cnt = g.hands[s].filter(t => t === tile).length;
+    if (cnt >= 3) acts.push('kong');
+    if (cnt >= 2) acts.push('pong');
+    if (s === (seat + 1) % 4 && tile < 27) {
+      const h = g.hands[s];
+      const combos = [];
+      const base = Math.floor(tile / 9) * 9, r = tile % 9;
+      if (r >= 2 && h.includes(tile - 2) && h.includes(tile - 1)) combos.push([tile - 2, tile - 1]);
+      if (r >= 1 && r <= 7 && h.includes(tile - 1) && h.includes(tile + 1)) combos.push([tile - 1, tile + 1]);
+      if (r <= 6 && h.includes(tile + 1) && h.includes(tile + 2)) combos.push([tile + 1, tile + 2]);
+      if (combos.length) acts.push('chow');
+      if (combos.length) claims[s] = { acts, combos, response: null };
+    }
+    if (acts.length && !claims[s]) claims[s] = { acts, combos: [], response: null };
+    else if (claims[s]) claims[s].acts = acts;
+  }
+  if (Object.keys(claims).length === 0) {
+    g.claims = null;
+    nextDraw(room);
+  } else {
+    g.claims = claims;
+    g.turnPhase = 'claims';
+    // 電腦宣告者稍後回應
+    for (const s of Object.keys(claims)) {
+      if (room.players[s].bot) setTimeout(() => botClaim(room, Number(s)), BOT_DELAY * 0.8);
+    }
+    // 安全逾時：30 秒未回應視為過（僅真人）
+    setTimeout(() => {
+      if (room.game === g && g.turnPhase === 'claims' && g.claims === claims) {
+        for (const s of Object.keys(claims))
+          if (!claims[s].response) claims[s].response = { type: 'pass' };
+        resolveClaims(room);
+      }
+    }, 30000);
+  }
+  return true;
+}
+
+function resolveClaims(room) {
+  const g = room.game;
+  if (!g.claims) return;
+  const entries = Object.entries(g.claims);
+  if (entries.some(([, c]) => !c.response)) return; // 等所有人回應
+  const { tile, from } = g.lastDiscard;
+  const winners = entries.filter(([, c]) => c.response.type === 'win').map(([s]) => Number(s));
+  const claims = g.claims;
+  g.claims = null;
+  if (winners.length) { // 截胡：只有離放槍者最近（依出牌順序）的一家胡
+    settleRon(room, [pickRonWinner(winners, from)], from, tile);
+    return;
+  }
+  const pongKong = entries.find(([, c]) => c.response.type === 'pong' || c.response.type === 'kong');
+  const chow = entries.find(([, c]) => c.response.type === 'chow');
+  const chosen = pongKong || chow;
+  if (!chosen) { nextDraw(room); return; }
+  const seat = Number(chosen[0]);
+  const resp = chosen[1].response;
+  // 從棄牌池移除被吃碰槓的牌
+  const pool = g.discards[from];
+  pool.splice(pool.lastIndexOf(tile), 1);
+  g.lastDiscard = null;
+  if (resp.type === 'pong') {
+    removeTiles(g.hands[seat], tile, 2);
+    g.melds[seat].push({ type: 'pong', tiles: [tile, tile, tile], from });
+    log(room, room.players[seat].name + ' 碰 ' + TILE_NAMES[tile]);
+    g.current = seat; g.drawnTile = null; g.turnPhase = 'discard';
+    maybeBotAct(room);
+  } else if (resp.type === 'kong') {
+    removeTiles(g.hands[seat], tile, 3);
+    g.melds[seat].push({ type: 'kong', tiles: [tile, tile, tile, tile], from });
+    log(room, room.players[seat].name + ' 槓 ' + TILE_NAMES[tile]);
+    g.current = seat;
+    g.drawnTile = drawTile(room, seat);
+    g.turnPhase = 'discard';
+    maybeBotAct(room);
+  } else if (resp.type === 'chow') {
+    const combo = resp.combo;
+    for (const t of combo) removeTiles(g.hands[seat], t, 1);
+    const tiles = combo.concat(tile).sort((a, b) => a - b);
+    g.melds[seat].push({ type: 'chow', tiles, from });
+    log(room, room.players[seat].name + ' 吃 ' + TILE_NAMES[tile]);
+    g.current = seat; g.drawnTile = null; g.turnPhase = 'discard';
+    maybeBotAct(room);
+  }
+}
+function removeTiles(hand, tile, n) {
+  for (let i = 0; i < n; i++) {
+    const idx = hand.indexOf(tile);
+    if (idx >= 0) hand.splice(idx, 1);
+  }
+}
+
+function settleWin(room, winners) {
+  // winners: [{seat, selfDraw, from, tile}]
+  const g = room.game;
+  const { base, tai } = room.settings;
+  const details = [];
+  for (const w of winners) {
+    if (!w.selfDraw) g.hands[w.seat].push(w.tile);
+    const winType = isWinning(g.hands[w.seat], g.melds[w.seat].length, room.settings.ligu);
+    const t = calcTai(room, w.seat, winType, w.selfDraw);
+    let amount = base + tai * t.total;
+    const payments = [];
+    if (w.selfDraw) {
+      for (let s = 0; s < 4; s++) {
+        if (s === w.seat) continue;
+        let pay = amount;
+        if (s === g.dealer || w.seat === g.dealer) pay += tai * (1 + g.dealerStreak * 2);
+        payments.push({ from: s, amount: pay });
+        g.scores[s] -= pay; g.scores[w.seat] += pay;
+      }
+    } else {
+      let pay = amount;
+      if (w.from === g.dealer && w.seat !== g.dealer) pay += tai * (1 + g.dealerStreak * 2);
+      payments.push({ from: w.from, amount: pay });
+      g.scores[w.from] -= pay; g.scores[w.seat] += pay;
+    }
+    details.push({
+      seat: w.seat, selfDraw: w.selfDraw, from: w.from ?? null,
+      hand: sortHand(g.hands[w.seat].slice()), melds: g.melds[w.seat],
+      flowers: g.flowers[w.seat], taiList: t.list, taiTotal: t.total, payments,
+    });
+    log(room, room.players[w.seat].name + (w.selfDraw ? ' 自摸胡牌' : ' 胡牌') + `，${t.total} 台`);
+  }
+  g.result = { type: 'win', winners: details };
+  finishHand(room, winners.some(w => w.seat === g.dealer));
+}
+// 截胡優先序：放槍者的下家（+1）最優先，其次 +2、+3
+function pickRonWinner(winnerSeats, from) {
+  return winnerSeats.slice().sort((a, b) =>
+    ((a - from + 4) % 4) - ((b - from + 4) % 4))[0];
+}
+function settleRon(room, winnerSeats, from, tile) {
+  settleWin(room, winnerSeats.map(seat => ({ seat, selfDraw: false, from, tile })));
+}
+function endHandDraw(room) {
+  const g = room.game;
+  g.result = { type: 'draw' };
+  log(room, '流局');
+  finishHand(room, true); // 流局莊家連莊
+}
+function finishHand(room, dealerStays) {
+  const g = room.game;
+  g.turnPhase = 'end';
+  g.claims = null;
+  g.nextDealerStays = dealerStays;
+  // 判斷是否打完設定圈數：莊家輪完一圈且不連莊
+  const willRotate = !dealerStays;
+  const nextWind = g.windRound + (willRotate && g.dealer === 3 ? 1 : 0);
+  if (nextWind >= room.settings.rounds) {
+    room.phase = 'gameEnd';
+  } else {
+    room.phase = 'handEnd';
+  }
+}
+function nextHand(room) {
+  const g = room.game;
+  if (g.nextDealerStays) {
+    g.dealerStreak++;
+  } else {
+    g.dealer = (g.dealer + 1) % 4;
+    g.dealerStreak = 0;
+    if (g.dealer === 0) g.windRound++;
+  }
+  g.handNumber++;
+  startHand(room);
+}
+
+/* ---------- 電腦玩家 ---------- */
+function tileUsefulness(hand, t) {
+  const c = counts(hand);
+  let score = 0;
+  if (c[t] >= 3) score += 10;
+  else if (c[t] === 2) score += 6;
+  if (t < 27) {
+    const r = t % 9;
+    if (c[t - 1] && Math.floor((t - 1) / 9) === Math.floor(t / 9)) score += 3;
+    if (c[t + 1] && Math.floor((t + 1) / 9) === Math.floor(t / 9)) score += 3;
+    if (r >= 2 && c[t - 2]) score += 1.5;
+    if (r <= 6 && c[t + 2]) score += 1.5;
+    if (r === 0 || r === 8) score -= 1;
+  } else {
+    if (t >= 31) score += 2; // 三元留著碰
+    if (c[t] === 1) score -= 2; // 孤張字牌先打
+  }
+  return score;
+}
+function botDiscardTile(room, seat) {
+  const hand = room.game.hands[seat];
+  let worst = hand[0], worstScore = Infinity;
+  for (const t of new Set(hand)) {
+    const s = tileUsefulness(hand, t) + Math.random() * 0.5;
+    if (s < worstScore) { worstScore = s; worst = t; }
+  }
+  return worst;
+}
+function maybeBotAct(room) {
+  const g = room.game;
+  if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
+  const seat = g.current;
+  if (!room.players[seat].bot) return;
+  setTimeout(() => {
+    if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat) return;
+    if (isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu)) {
+      settleWin(room, [{ seat, selfDraw: true }]);
+      return;
+    }
+    const kongs = selfKongOptions(room, seat);
+    if (kongs.length && Math.random() < 0.9) {
+      doSelfKong(room, seat, kongs[0]);
+      return;
+    }
+    doDiscard(room, seat, botDiscardTile(room, seat));
+  }, BOT_DELAY);
+}
+function botClaim(room, seat) {
+  const g = room.game;
+  if (!g.claims || !g.claims[seat] || g.claims[seat].response) return;
+  const c = g.claims[seat];
+  let resp = { type: 'pass' };
+  if (c.acts.includes('win')) resp = { type: 'win' };
+  else if (c.acts.includes('kong')) resp = { type: 'kong' };
+  else if (c.acts.includes('pong')) {
+    const tile = g.lastDiscard.tile;
+    // 字牌/三元必碰；數牌看手牌對子數，聽牌附近不亂碰
+    const pairs = counts(g.hands[seat]).filter(v => v >= 2).length;
+    if (tile >= 27 || pairs >= 3 || Math.random() < 0.5) resp = { type: 'pong' };
+  } else if (c.acts.includes('chow') && Math.random() < 0.35) {
+    resp = { type: 'chow', combo: c.combos[0] };
+  }
+  c.response = resp;
+  resolveClaims(room);
+}
+function doSelfKong(room, seat, opt) {
+  const g = room.game;
+  if (opt.kind === 'ankan') {
+    removeTiles(g.hands[seat], opt.tile, 4);
+    g.melds[seat].push({ type: 'ankan', tiles: [opt.tile, opt.tile, opt.tile, opt.tile], from: seat });
+    log(room, room.players[seat].name + ' 暗槓');
+  } else {
+    removeTiles(g.hands[seat], opt.tile, 1);
+    const m = g.melds[seat].find(m => m.type === 'pong' && m.tiles[0] === opt.tile);
+    if (m) { m.type = 'addedKong'; m.tiles.push(opt.tile); }
+    log(room, room.players[seat].name + ' 補槓 ' + TILE_NAMES[opt.tile]);
+  }
+  g.drawnTile = drawTile(room, seat);
+  g.turnPhase = 'discard';
+  maybeBotAct(room);
+}
+
+/* ---------- 玩家視角（不外洩他人暗牌） ---------- */
+function playerView(room, seat) {
+  const g = room.game;
+  const view = {
+    code: room.code, phase: room.phase, settings: room.settings,
+    hostSeat: room.hostSeat, mySeat: seat,
+    players: room.players.map(p => p ? { name: p.name, bot: p.bot } : null),
+    log: room.log.slice(-12),
+  };
+  if (g) {
+    view.game = {
+      dealer: g.dealer, dealerStreak: g.dealerStreak, windRound: g.windRound,
+      handNumber: g.handNumber, scores: g.scores, wallCount: g.wall.length,
+      current: g.current, turnPhase: g.turnPhase,
+      discards: g.discards, flowers: g.flowers, melds: g.melds,
+      handCounts: g.hands.map(h => h.length),
+      myHand: seat >= 0 ? g.hands[seat].slice() : [],
+      drawnTile: (seat === g.current && g.turnPhase === 'discard') ? g.drawnTile : null,
+      lastDiscard: g.lastDiscard,
+      result: g.result,
+      myClaims: null, canSelfWin: false, selfKongs: [],
+    };
+    if (seat >= 0 && g.claims && g.claims[seat] && !g.claims[seat].response) {
+      view.game.myClaims = { acts: g.claims[seat].acts, combos: g.claims[seat].combos, tile: g.lastDiscard.tile };
+    }
+    if (seat >= 0 && seat === g.current && g.turnPhase === 'discard' && room.phase === 'playing') {
+      view.game.canSelfWin = !!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu);
+      view.game.selfKongs = selfKongOptions(room, seat);
+    }
+  }
+  return view;
+}
+
+/* ---------- HTTP ---------- */
+const indexHtml = () => fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+function sendJson(res, obj, status = 200) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise(resolve => {
+    let data = '';
+    req.on('data', c => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
+  });
+}
+
+function handleAction(room, seat, body) {
+  const g = room.game;
+  const type = body.type;
+  if (type === 'leave') {
+    const p = room.players[seat];
+    if (p && !p.bot) {
+      p.bot = true;
+      p.name = p.name + '（電腦接手）';
+      log(room, p.name + ' 離開牌桌，電腦接手');
+      if (room.hostSeat === seat) {
+        const nh = room.players.findIndex(x => x && !x.bot);
+        if (nh >= 0) room.hostSeat = nh;
+      }
+      if (g && room.phase === 'playing') {
+        if (g.turnPhase === 'claims' && g.claims && g.claims[seat] && !g.claims[seat].response)
+          setTimeout(() => botClaim(room, seat), BOT_DELAY * 0.5);
+        maybeBotAct(room);
+      }
+      if (room.players.every(x => !x || x.bot)) setTimeout(() => rooms.delete(room.code), 60000);
+    }
+    return { ok: true };
+  }
+  if (!g) return { error: '牌局尚未開始' };
+  if (type === 'nextHand') {
+    if (seat !== room.hostSeat) return { error: '只有桌主可以開始下一局' };
+    if (room.phase !== 'handEnd') return { error: '目前不能開始下一局' };
+    nextHand(room);
+    return { ok: true };
+  }
+  if (type === 'discard') {
+    if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat)
+      return { error: '還沒輪到你' };
+    if (!doDiscard(room, seat, Number(body.tile))) return { error: '沒有這張牌' };
+    return { ok: true };
+  }
+  if (type === 'selfWin') {
+    if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat)
+      return { error: '還沒輪到你' };
+    if (!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu))
+      return { error: '尚未聽牌胡牌' };
+    settleWin(room, [{ seat, selfDraw: true }]);
+    return { ok: true };
+  }
+  if (type === 'selfKong') {
+    if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat)
+      return { error: '還沒輪到你' };
+    const opt = selfKongOptions(room, seat).find(o => o.tile === Number(body.tile) && o.kind === body.kind);
+    if (!opt) return { error: '不能槓這張' };
+    doSelfKong(room, seat, opt);
+    return { ok: true };
+  }
+  if (type === 'claim') {
+    if (!g.claims || !g.claims[seat]) return { error: '沒有可宣告的動作' };
+    if (g.claims[seat].response) return { error: '已回應' };
+    const t = body.claimType;
+    if (t !== 'pass' && !g.claims[seat].acts.includes(t)) return { error: '不能做這個動作' };
+    let combo = null;
+    if (t === 'chow') {
+      combo = g.claims[seat].combos[Number(body.comboIndex || 0)];
+      if (!combo) return { error: '吃牌組合錯誤' };
+    }
+    g.claims[seat].response = { type: t, combo };
+    resolveClaims(room);
+    return { ok: true };
+  }
+  return { error: '未知動作' };
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  try {
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(indexHtml());
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      return sendJson(res, { ok: true, rooms: rooms.size });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/create') {
+      const body = await readBody(req);
+      const { room, token, seat } = newRoom(body.name, body.settings);
+      return sendJson(res, { code: room.code, token, seat, view: playerView(room, seat) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/join') {
+      const body = await readBody(req);
+      const room = rooms.get(String(body.code || '').toUpperCase().trim());
+      if (!room) return sendJson(res, { error: '找不到這個房間，請確認代碼' }, 404);
+      // 重連
+      if (body.token) {
+        const seat = seatOf(room, body.token);
+        if (seat >= 0) {
+          if (room.players[seat].bot && room.phase !== 'lobby') {
+            // 已離開被電腦接手者回來：恢復真人
+            room.players[seat].bot = false;
+            room.players[seat].name = room.players[seat].name.replace('（電腦接手）', '');
+          }
+          return sendJson(res, { code: room.code, token: body.token, seat, view: playerView(room, seat) });
+        }
+      }
+      if (room.phase !== 'lobby') return sendJson(res, { error: '牌局已開始，無法加入' }, 400);
+      const seat = room.players.findIndex(p => !p);
+      if (seat === -1) return sendJson(res, { error: '房間已滿（4 人）' }, 400);
+      const token = uid();
+      room.players[seat] = { token, name: cleanName(body.name), bot: false };
+      log(room, room.players[seat].name + ' 加入牌桌');
+      return sendJson(res, { code: room.code, token, seat, view: playerView(room, seat) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/start') {
+      const body = await readBody(req);
+      const room = rooms.get(String(body.code || '').toUpperCase());
+      if (!room) return sendJson(res, { error: '找不到房間' }, 404);
+      const seat = seatOf(room, body.token);
+      if (seat !== room.hostSeat) return sendJson(res, { error: '只有桌主可以開始' }, 403);
+      if (body.settings) room.settings = sanitizeSettings(body.settings);
+      if (room.phase === 'lobby' || room.phase === 'gameEnd') {
+        room.log = [];
+        startGame(room);
+      }
+      return sendJson(res, { view: playerView(room, seat) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/action') {
+      const body = await readBody(req);
+      const room = rooms.get(String(body.code || '').toUpperCase());
+      if (!room) return sendJson(res, { error: '找不到房間' }, 404);
+      const seat = seatOf(room, body.token);
+      if (seat === -1) return sendJson(res, { error: '身分驗證失敗，請重新加入' }, 403);
+      const r = handleAction(room, seat, body);
+      if (r.error) return sendJson(res, r, 400);
+      return sendJson(res, { ok: true, view: playerView(room, seat) });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/state') {
+      const room = rooms.get(String(url.searchParams.get('code') || '').toUpperCase());
+      if (!room) return sendJson(res, { error: '找不到房間' }, 404);
+      const seat = seatOf(room, url.searchParams.get('token') || '');
+      return sendJson(res, { view: playerView(room, seat) });
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  } catch (e) {
+    console.error(e);
+    sendJson(res, { error: '伺服器錯誤' }, 500);
+  }
+});
+
+// 清理閒置房間（2 小時）
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms)
+    if (now - room.createdAt > 2 * 3600 * 1000) rooms.delete(code);
+}, 10 * 60 * 1000).unref();
+
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
+}
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner };

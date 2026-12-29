@@ -1,0 +1,1 @@
+{"description":"台灣16張麻將（Render 獨立部署版）","engines":{"node":">=18"},"main":"server.js","name":"taiwan-mahjong-16","scripts":{"start":"node server.js","test":"node test.js"},"version":"1.0.0"}

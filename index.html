@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>台灣16張麻將</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#0b3d2e;
+    font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif; color:#fff; }
+  #app { height:100dvh; width:100vw; position:relative;
+    background:radial-gradient(ellipse at center,#147a57 0%,#0d5c40 55%,#083d2a 100%); }
+  .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:14px; padding:16px; overflow:auto; }
+  h1 { margin:0; font-size:clamp(26px,6vmin,44px); letter-spacing:2px; text-shadow:0 2px 6px #0008; }
+  .card { background:#ffffff14; border:1px solid #ffffff33; border-radius:16px; padding:18px;
+    width:min(480px,94vw); display:flex; flex-direction:column; gap:12px; backdrop-filter:blur(4px); }
+  label { font-size:14px; opacity:.9; }
+  input, select { width:100%; padding:11px; border-radius:10px; border:1px solid #ffffff44;
+    background:#00000033; color:#fff; font-size:17px; }
+  select option { color:#111; }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  button { padding:12px 18px; border:none; border-radius:12px; font-size:17px; font-weight:700;
+    cursor:pointer; background:#f5b301; color:#3a2a00; box-shadow:0 3px 8px #0006; }
+  button:active { transform:translateY(1px); }
+  button.secondary { background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
+  button:disabled { opacity:.45; cursor:default; }
+  .err { color:#ffb3b3; min-height:20px; text-align:center; }
+  .hint { font-size:13px; opacity:.75; text-align:center; line-height:1.5; }
+
+  /* ===== 牌桌 ===== */
+  #table { position:absolute; inset:0; display:none;
+    grid-template-rows: 21% 1fr 30%;
+    grid-template-columns: 17% 1fr 17%;
+    grid-template-areas: "tl top tr" "left center right" "bl bottom br"; }
+  .seat { display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+    gap:3px; padding:4px; min-height:0; min-width:0; }
+  #seatTop { grid-area:top; } #seatLeft { grid-area:left; justify-content:center; }
+  #seatRight { grid-area:right; justify-content:center; }
+  #seatBottom { grid-area:bottom; justify-content:flex-end; padding-bottom:6px; }
+  .pname { font-size:clamp(11px,2.2vmin,16px); font-weight:700; background:#00000055;
+    padding:2px 10px; border-radius:99px; white-space:nowrap; }
+  .pname.turn { background:#f5b301; color:#3a2a00; }
+  .pname .dealer { color:#ff5a5a; }
+  .pname.turn .dealer { color:#c40000; }
+  .score { font-size:clamp(10px,2vmin,14px); opacity:.9; }
+  .backs { display:flex; gap:1px; justify-content:center; flex-wrap:nowrap; }
+  .back { width:clamp(7px,1.6vmin,13px); height:clamp(11px,2.4vmin,19px); border-radius:2px;
+    background:linear-gradient(160deg,#3f7fd9,#1d4f9e); border:1px solid #dfe9f7;
+    box-shadow:inset 0 0 0 1px #ffffff55; }
+  .pool { display:flex; flex-wrap:wrap; gap:2px; justify-content:center; align-content:flex-start;
+    max-width:100%; }
+  #seatLeft .pool, #seatRight .pool { max-width:92%; }
+  .melds { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
+  .meld { display:flex; gap:1px; }
+  .flowers { display:flex; gap:1px; justify-content:center; }
+
+  /* 牌面 */
+  .tile { background:linear-gradient(180deg,#fffdf4,#f2ecd8); border-radius:12%;
+    border:1px solid #b9b09a; box-shadow:0 2px 3px #0007, inset 0 -3px 0 #d8d0b8;
+    display:flex; align-items:center; justify-content:center; flex:none; }
+  .tile svg { width:92%; height:92%; display:block; }
+  .tile.pool-tile { width:clamp(20px,4.6vmin,36px); height:clamp(28px,6.4vmin,50px); }
+  .tile.meld-tile { width:clamp(18px,4vmin,32px); height:clamp(25px,5.6vmin,45px); }
+  .tile.flower-tile { width:clamp(15px,3.2vmin,26px); height:clamp(21px,4.5vmin,36px); }
+  .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; }
+  #myHand { display:flex; gap:3px; justify-content:center; align-items:flex-end; width:100%;
+    padding:0 4px; }
+  .tile.hand-tile { width:min(5.4vw, 7.2vmin, 58px); height:min(7.6vw, 10vmin, 82px);
+    cursor:pointer; transition:transform .08s; }
+  .tile.hand-tile.selected { transform:translateY(-14px); outline:3px solid #ffcf3f; }
+  .tile.hand-tile.drawn { margin-left:14px; }
+  #myInfo { display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; }
+
+  /* 中央 */
+  #center { grid-area:center; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:6px; min-height:0; }
+  #wall { display:flex; gap:1px; justify-content:center; max-width:96%; flex-wrap:wrap; }
+  #centerInfo { background:#00000055; border-radius:12px; padding:6px 16px; text-align:center;
+    font-size:clamp(12px,2.4vmin,18px); line-height:1.45; }
+  #log { font-size:clamp(10px,1.9vmin,13px); opacity:.8; text-align:center; max-width:94%;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* 工具列與動作 */
+  #toolbar { position:absolute; top:6px; right:6px; display:flex; gap:6px; z-index:30; }
+  #toolbar button { padding:7px 11px; font-size:13px; border-radius:9px; }
+  #leaveBtn { background:#d92b2b; color:#fff; }
+  #roomCodeBox { position:absolute; top:6px; left:6px; z-index:30; background:#00000066;
+    padding:6px 12px; border-radius:10px; font-size:14px; }
+  #roomCodeBox b { letter-spacing:2px; color:#ffcf3f; }
+  #actions { position:absolute; right:10px; bottom:31%; display:flex; flex-direction:column;
+    gap:8px; z-index:25; }
+  #actions button { min-width:86px; font-size:19px; padding:12px 16px; border-radius:50px; }
+  #actions .win { background:#e62e2e; color:#fff; }
+  #actions .pass { background:#ffffffcc; color:#333; }
+  #discardBtn { position:absolute; right:10px; bottom:24%; z-index:25; display:none;
+    font-size:19px; padding:12px 22px; border-radius:50px; }
+
+  .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
+    align-items:center; justify-content:center; padding:14px; }
+  .overlay .card { max-height:92dvh; overflow:auto; }
+  .result-line { line-height:1.7; font-size:16px; }
+  .tai-tag { background:#ffffff22; border-radius:8px; padding:2px 8px; margin:2px;
+    display:inline-block; font-size:14px; }
+  @media (orientation:portrait) {
+    #table { grid-template-rows:19% 1fr 34%; grid-template-columns:20% 1fr 20%; }
+    .tile.hand-tile { width:min(5.2vw,58px); height:min(7.4vw,82px); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 首頁 -->
+  <div id="home" class="screen">
+    <h1>🀄 台灣16張麻將</h1>
+    <div class="card">
+      <label>你的名字</label>
+      <input id="nameInput" maxlength="12" placeholder="輸入暱稱">
+      <div class="row">
+        <div><label>底/台</label>
+          <select id="stakeSelect">
+            <option value="30,10">30 / 10</option>
+            <option value="100,20">100 / 20</option>
+            <option value="300,100" selected>300 / 100</option>
+            <option value="500,100">500 / 100</option>
+            <option value="1000,200">1000 / 200</option>
+          </select></div>
+        <div><label>圈數</label>
+          <select id="roundsSelect">
+            <option value="1" selected>1 圈</option><option value="2">2 圈</option>
+            <option value="3">3 圈</option><option value="4">4 圈</option>
+          </select></div>
+        <div><label>哩咕哩咕</label>
+          <select id="liguSelect"><option value="0" selected>關閉</option><option value="1">開啟</option></select></div>
+      </div>
+      <button id="createBtn">開新桌</button>
+      <div class="row">
+        <input id="joinCode" maxlength="6" placeholder="輸入 6 碼房間代碼" style="text-transform:uppercase">
+        <button id="joinBtn" class="secondary" style="flex:0 0 110px">加入</button>
+      </div>
+      <div class="err" id="homeErr"></div>
+      <div class="hint">開桌後把房間代碼給朋友，朋友開同一個網址輸入代碼即可加入。<br>
+      人數不足自動補電腦。建議按「全畫面」橫向遊玩。</div>
+    </div>
+  </div>
+
+  <!-- 牌桌 -->
+  <div id="table">
+    <div class="seat" id="seatTop"></div>
+    <div class="seat" id="seatLeft"></div>
+    <div id="center">
+      <div id="wall"></div>
+      <div id="centerInfo"></div>
+      <div id="log"></div>
+    </div>
+    <div class="seat" id="seatRight"></div>
+    <div class="seat" id="seatBottom"></div>
+  </div>
+  <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
+  <div id="toolbar" style="display:none">
+    <button id="voiceBtn" class="secondary">🔊 語音開</button>
+    <button id="fsBtn" class="secondary">⛶ 全畫面</button>
+    <button id="leaveBtn">離開牌桌</button>
+  </div>
+  <div id="actions"></div>
+  <button id="discardBtn">出牌</button>
+
+  <!-- 等待室 / 結算 -->
+  <div class="overlay" id="overlay"><div class="card" id="overlayCard"></div></div>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const WINDS = ['東','南','西','北'];
+const NUM = ['一','二','三','四','五','六','七','八','九'];
+const TILE_NAMES = [];
+for (let i=1;i<=9;i++) TILE_NAMES.push(i+'筒');
+for (let i=1;i<=9;i++) TILE_NAMES.push(i+'條');
+for (let i=1;i<=9;i++) TILE_NAMES.push(i+'萬');
+TILE_NAMES.push('東風','南風','西風','北風','紅中','發財','白板','春','夏','秋','冬','梅','蘭','竹','菊');
+
+/* ===== 牌面 SVG ===== */
+function dotsSVG(n){
+  const pos={1:[[50,50]],2:[[50,28],[50,72]],3:[[28,22],[50,50],[72,78]],
+    4:[[30,28],[70,28],[30,72],[70,72]],5:[[28,24],[72,24],[50,50],[28,76],[72,76]],
+    6:[[30,20],[70,20],[30,50],[70,50],[30,80],[70,80]],
+    7:[[26,16],[50,16],[74,16],[30,48],[70,48],[30,80],[70,80]],
+    8:[[30,16],[70,16],[30,39],[70,39],[30,62],[70,62],[30,85],[70,85]],
+    9:[[26,18],[50,18],[74,18],[26,50],[50,50],[74,50],[26,82],[50,82],[74,82]]}[n];
+  const cols=['#1d4f9e','#178a4c','#c62f2f'];
+  const r=n===1?30:(n<=4?17:13);
+  return pos.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="none" stroke="${cols[i%3]}" stroke-width="7"/><circle cx="${p[0]}" cy="${p[1]}" r="${r*0.38}" fill="${cols[(i+1)%3]}"/>`).join('');
+}
+function bambooStick(x,y,h,color){
+  return `<g><rect x="${x-6}" y="${y}" width="12" height="${h}" rx="6" fill="${color}"/>
+    <rect x="${x-6}" y="${y+h/2-2}" width="12" height="4" fill="#fffdf4" opacity=".85"/></g>`;
+}
+function bambooSVG(n){
+  if(n===1) return `<text x="50" y="72" font-size="62" text-anchor="middle">🦚</text>`;
+  if(n===8){ // 八條 MM 形
+    const m=(x)=>`<path d="M ${x} 88 L ${x} 30 L ${x+16} 58 L ${x+32} 30 L ${x+32} 88" fill="none" stroke="#178a4c" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>`;
+    return m(12)+m(56);
+  }
+  const layouts={2:[[50,8],[50,54]],3:[[50,4],[30,56],[70,56]],
+    4:[[30,6],[70,6],[30,54],[70,54]],5:[[28,4],[72,4],[50,38],[28,70],[72,70]],
+    6:[[26,6],[50,6],[74,6],[26,54],[50,54],[74,54]],
+    7:[[26,2],[50,2],[74,2],[26,36],[74,36],[26,68],[74,68]],
+    9:[[26,2],[50,2],[74,2],[26,36],[50,36],[74,36],[26,68],[50,68],[74,68]]};
+  const h=n>=7?30:42;
+  return layouts[n].map((p,i)=>bambooStick(p[0],p[1],h,i%3===1?'#1d4f9e':'#178a4c')).join('');
+}
+function textSVG(main,sub,color,subColor){
+  return `<text x="50" y="44" font-size="40" font-weight="bold" text-anchor="middle" fill="${color}">${main}</text>`+
+    (sub?`<text x="50" y="90" font-size="42" font-weight="bold" text-anchor="middle" fill="${subColor||color}">${sub}</text>`:'');
+}
+function tileSVG(t){
+  let inner='';
+  if(t<9) inner=dotsSVG(t+1);
+  else if(t<18) inner=bambooSVG(t-8);
+  else if(t<27) inner=textSVG(NUM[t-18],'萬','#1d4f9e','#c62f2f');
+  else if(t<31) inner=`<text x="50" y="76" font-size="66" font-weight="bold" text-anchor="middle" fill="#222">${WINDS[t-27]}</text>`;
+  else if(t===31) inner=`<text x="50" y="76" font-size="66" font-weight="bold" text-anchor="middle" fill="#c62f2f">中</text>`;
+  else if(t===32) inner=`<text x="50" y="76" font-size="66" font-weight="bold" text-anchor="middle" fill="#178a4c">發</text>`;
+  else if(t===33) inner=`<rect x="22" y="14" width="56" height="72" rx="8" fill="none" stroke="#1d4f9e" stroke-width="7"/>`;
+  else {
+    const fl=['春','夏','秋','冬','梅','蘭','竹','菊'][t-34];
+    const col=t<38?'#c62f2f':'#178a4c';
+    inner=`<text x="50" y="40" font-size="26" text-anchor="middle" fill="${col}">${(t-34)%4+1}</text>
+      <text x="50" y="92" font-size="52" font-weight="bold" text-anchor="middle" fill="${col}">${fl}</text>`;
+  }
+  return `<svg viewBox="0 0 100 100">${inner}</svg>`;
+}
+function tileEl(t, cls, extra){
+  return `<div class="tile ${cls}${extra||''}" data-tile="${t}" title="${TILE_NAMES[t]}">${tileSVG(t)}</div>`;
+}
+
+/* ===== 狀態 ===== */
+let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
+let voiceOn=true, audioCtx=null, lastSpokenKey='', lastMeldCount=0;
+
+function beep(freq,dur,type){
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type=type||'sine'; o.frequency.value=freq;
+    g.gain.setValueAtTime(.12,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+(dur||.12));
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+(dur||.12));
+  }catch(e){}
+}
+function speak(text){
+  if(!voiceOn || !window.speechSynthesis) return;
+  try{
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang='zh-TW'; u.rate=1.15;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }catch(e){}
+}
+async function api(path, body){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error||'連線失敗');
+  return data;
+}
+function settingsFromUI(){
+  const [base,tai]=$('stakeSelect').value.split(',').map(Number);
+  return {base,tai,rounds:Number($('roundsSelect').value),ligu:$('liguSelect').value==='1'};
+}
+function enterRoom(data){
+  code=data.code; token=data.token; mySeat=data.seat;
+  localStorage.setItem('mj_code',code);
+  localStorage.setItem('mj_token',token);
+  $('home').style.display='none';
+  $('table').style.display='grid';
+  $('roomCodeBox').style.display='block';
+  $('toolbar').style.display='flex';
+  $('roomCodeText').textContent=code;
+  lastHash='';
+  applyView(data.view);
+}
+$('createBtn').onclick=async()=>{
+  $('homeErr').textContent='';
+  try{
+    const data=await api('/api/create',{name:$('nameInput').value.trim()||'玩家',settings:settingsFromUI()});
+    enterRoom(data);
+  }catch(e){ $('homeErr').textContent=e.message; }
+};
+$('joinBtn').onclick=async()=>{
+  $('homeErr').textContent='';
+  const c=$('joinCode').value.trim().toUpperCase();
+  if(c.length!==6){ $('homeErr').textContent='請輸入 6 碼房間代碼'; return; }
+  try{
+    const data=await api('/api/join',{code:c,name:$('nameInput').value.trim()||'玩家'});
+    enterRoom(data);
+  }catch(e){ $('homeErr').textContent=e.message; }
+};
+$('fsBtn').onclick=async()=>{
+  try{
+    await document.documentElement.requestFullscreen();
+    if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  }catch(e){ alert('此瀏覽器不支援全畫面鎖定，請手動橫放手機'); }
+};
+$('voiceBtn').onclick=()=>{
+  voiceOn=!voiceOn;
+  $('voiceBtn').textContent=voiceOn?'🔊 語音開':'🔇 語音關';
+  if(!voiceOn && window.speechSynthesis) speechSynthesis.cancel();
+};
+$('leaveBtn').onclick=async()=>{
+  if(!confirm('確定離開牌桌？你的座位會由電腦接手。')) return;
+  try{ await api('/api/action',{code,token,type:'leave'}); }catch(e){}
+  localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
+  location.reload();
+};
+
+/* ===== 渲染 ===== */
+function seatHTML(seat){
+  const g=view.game, p=view.players[seat];
+  if(!p) return '<div class="pname">等待加入…</div>';
+  const wind=WINDS[(seat-g.dealer+4)%4];
+  const isTurn=g.current===seat && view.phase==='playing';
+  let h=`<div class="pname${isTurn?' turn':''}">${wind} ${escapeHtml(p.name)}${p.bot?' 🤖':''}`+
+    (seat===g.dealer?` <span class="dealer">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+`</div>`;
+  h+=`<div class="score">${g.scores[seat]>0?'+':''}${g.scores[seat]}</div>`;
+  if(seat!==mySeat){
+    h+='<div class="backs">'+'<div class="back"></div>'.repeat(Math.min(g.handCounts[seat],17))+'</div>';
+  }
+  if(g.flowers[seat].length)
+    h+='<div class="flowers">'+g.flowers[seat].map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
+  if(g.melds[seat].length)
+    h+='<div class="melds">'+g.melds[seat].map(m=>
+      '<div class="meld">'+m.tiles.map(t=>tileEl(t,'meld-tile')).join('')+'</div>').join('')+'</div>';
+  const last=g.lastDiscard;
+  h+='<div class="pool">'+g.discards[seat].map((t,i)=>
+    tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('')+'</div>';
+  return h;
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function render(){
+  if(!view) return;
+  const g=view.game;
+  if(view.phase==='lobby' || !g){ renderLobby(); return; }
+  $('overlay').style.display = (view.phase==='handEnd'||view.phase==='gameEnd') ? 'flex':'none';
+  if(view.phase==='handEnd'||view.phase==='gameEnd') renderResult();
+  const right=(mySeat+1)%4, top=(mySeat+2)%4, left=(mySeat+3)%4;
+  $('seatTop').innerHTML=seatHTML(top);
+  $('seatLeft').innerHTML=seatHTML(left);
+  $('seatRight').innerHTML=seatHTML(right);
+  // 自己
+  let bottom=seatHTML(mySeat);
+  const hand=g.myHand.slice();
+  let drawn=null;
+  if(g.drawnTile!==null && g.current===mySeat){
+    const idx=hand.lastIndexOf(g.drawnTile);
+    if(idx>=0){ drawn=hand.splice(idx,1)[0]; }
+  }
+  hand.sort((a,b)=>a-b);
+  bottom+='<div id="myHand">'+hand.map(t=>
+    tileEl(t,'hand-tile',selectedTile===t?' selected':'')).join('')+
+    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(selectedTile===drawn?' selected':'')):'')+'</div>';
+  $('seatBottom').innerHTML=bottom;
+  document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
+    el.onclick=()=>{
+      const t=Number(el.dataset.tile);
+      if(selectedTile===t && canDiscard()){ doDiscard(t); }
+      else { selectedTile=t; beep(660,.05); render(); }
+    };
+  });
+  // 中央
+  $('wall').innerHTML='<div class="back"></div>'.repeat(Math.min(g.wallCount,36));
+  $('centerInfo').innerHTML=
+    `${WINDS[g.windRound]}圈 第${g.handNumber}局｜底/台 ${view.settings.base}/${view.settings.tai}`+
+    `${view.settings.ligu?'｜哩咕哩咕':''}<br>牌牆剩 ${g.wallCount} 張`+
+    (view.phase==='playing'?`｜輪到 ${escapeHtml(view.players[g.current].name)}`:'');
+  $('log').textContent=view.log.length?view.log[view.log.length-1]:'';
+  renderActions();
+  // 語音：棄牌唸牌名；吃/碰只唸吃/碰
+  const meldTotal=g.melds.reduce((s,m)=>s+m.length,0);
+  if(meldTotal>lastMeldCount){
+    const lastLog=view.log[view.log.length-1]||'';
+    if(lastLog.includes(' 碰 ')) speak('碰');
+    else if(lastLog.includes(' 吃 ')) speak('吃');
+    else if(lastLog.includes(' 槓 ')||lastLog.includes('暗槓')||lastLog.includes('補槓')) speak('槓');
+  }
+  lastMeldCount=meldTotal;
+  if(g.lastDiscard){
+    const key=g.handNumber+'-'+g.discards.flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
+    if(key!==lastSpokenKey){ lastSpokenKey=key; speak(TILE_NAMES[g.lastDiscard.tile]); beep(440,.07,'triangle'); }
+  }
+}
+function canDiscard(){
+  const g=view&&view.game;
+  return view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat;
+}
+function renderActions(){
+  const g=view.game, box=$('actions');
+  let h='';
+  if(view.phase==='playing' && g.myClaims){
+    const c=g.myClaims;
+    if(c.acts.includes('win')) h+=`<button class="win" onclick="claim('win')">胡</button>`;
+    if(c.acts.includes('kong')) h+=`<button onclick="claim('kong')">槓</button>`;
+    if(c.acts.includes('pong')) h+=`<button onclick="claim('pong')">碰</button>`;
+    if(c.acts.includes('chow')){
+      c.combos.forEach((combo,i)=>{
+        h+=`<button onclick="claim('chow',${i})">吃 ${combo.map(t=>TILE_NAMES[t]).join('+')}</button>`;
+      });
+    }
+    h+=`<button class="pass" onclick="claim('pass')">過</button>`;
+  } else if(canDiscard()){
+    if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
+    (g.selfKongs||[]).forEach(k=>{
+      h+=`<button onclick="selfKong('${k.kind}',${k.tile})">${k.kind==='ankan'?'暗槓':'補槓'} ${TILE_NAMES[k.tile]}</button>`;
+    });
+  }
+  box.innerHTML=h;
+  $('discardBtn').style.display=(canDiscard()&&selectedTile!==null)?'block':'none';
+}
+$('discardBtn').onclick=()=>{ if(selectedTile!==null) doDiscard(selectedTile); };
+
+async function act(body){
+  try{
+    const data=await api('/api/action',Object.assign({code,token},body));
+    selectedTile=null; lastHash='';
+    applyView(data.view);
+  }catch(e){ alert(e.message); }
+}
+function doDiscard(t){ beep(520,.08,'triangle'); act({type:'discard',tile:t}); }
+function claim(type,comboIndex){ act({type:'claim',claimType:type,comboIndex:comboIndex||0}); }
+function selfWin(){ beep(880,.3); act({type:'selfWin'}); }
+function selfKong(kind,tile){ act({type:'selfKong',kind,tile}); }
+
+function renderLobby(){
+  $('overlay').style.display='flex';
+  const isHost=mySeat===view.hostSeat;
+  const seats=view.players.map((p,i)=>p?`${i+1}. ${escapeHtml(p.name)}${i===view.hostSeat?'（桌主）':''}`:`${i+1}. 等待加入…（開始後電腦補位）`).join('<br>');
+  $('overlayCard').innerHTML=`
+    <h2 style="margin:0;text-align:center">等待室</h2>
+    <div style="text-align:center;font-size:20px">房間代碼 <b style="letter-spacing:3px;color:#ffcf3f">${view.code}</b></div>
+    <div class="hint">把代碼給朋友，朋友開同一個網址輸入代碼加入</div>
+    <div class="result-line">${seats}</div>
+    <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}</div>
+    ${isHost?'<button id="startBtn">開始遊戲（抓位，空位補電腦）</button>':'<div class="hint">等待桌主開始…</div>'}`;
+  if(isHost) $('startBtn').onclick=async()=>{
+    try{
+      const data=await api('/api/start',{code,token,settings:settingsFromUI()});
+      lastHash=''; applyView(data.view);
+    }catch(e){ alert(e.message); }
+  };
+}
+function renderResult(){
+  const g=view.game, r=g.result;
+  let h='<h2 style="margin:0;text-align:center">'+(view.phase==='gameEnd'?'牌局結束':'本局結算')+'</h2>';
+  if(!r || r.type==='draw'){
+    h+='<div class="result-line" style="text-align:center">流局，莊家連莊</div>';
+  } else {
+    for(const w of r.winners){
+      h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
+        w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
+        w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>'+
+        '<div class="melds">'+w.melds.map(m=>'<div class="meld">'+m.tiles.map(t=>tileEl(t,'meld-tile')).join('')+'</div>').join('')+
+        '<div class="meld">'+w.hand.map(t=>tileEl(t,'meld-tile')).join('')+'</div></div>';
+    }
+  }
+  h+='<div class="result-line">'+view.players.map((p,i)=>`${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}`).join('<br>')+'</div>';
+  if(view.phase==='handEnd'){
+    h+= mySeat===view.hostSeat
+      ? '<button id="nextBtn">下一局</button>'
+      : '<div class="hint">等待桌主開始下一局…</div>';
+  } else {
+    h+= mySeat===view.hostSeat
+      ? '<button id="againBtn">再開一局（重新抓位）</button>'
+      : '<div class="hint">等待桌主決定是否再開…</div>';
+  }
+  $('overlayCard').innerHTML=h;
+  const nb=$('nextBtn'); if(nb) nb.onclick=()=>act({type:'nextHand'});
+  const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
+    try{ const d=await api('/api/start',{code,token,settings:settingsFromUI()}); lastHash=''; applyView(d.view); }
+    catch(e){ alert(e.message); }
+  };
+}
+
+function applyView(v){
+  if(!v) return;
+  view=v; mySeat=v.mySeat;
+  const hash=JSON.stringify(v);
+  if(hash===lastHash) return;
+  lastHash=hash;
+  render();
+}
+async function poll(){
+  if(!code||!token) return;
+  try{
+    const r=await fetch(`/api/state?code=${encodeURIComponent(code)}&token=${encodeURIComponent(token)}`);
+    const data=await r.json();
+    if(data.view) applyView(data.view);
+  }catch(e){}
+}
+setInterval(poll,700);
+
+// 重連：有存的房間就自動回座位
+(async()=>{
+  const c=localStorage.getItem('mj_code'), t=localStorage.getItem('mj_token');
+  if(c&&t){
+    try{
+      const data=await api('/api/join',{code:c,token:t});
+      enterRoom(data);
+    }catch(e){
+      localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
+    }
+  }
+})();
+</script>
+</body>
+</html>
