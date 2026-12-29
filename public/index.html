@@ -745,8 +745,11 @@ function renderWalls(wallCount, opening){
       // 沿邊長度以 slot 為準，不再用長寬比補償把斜邊墩撐大。
       const horiz=(side===0||side===2);
       const w=slot*(side===0?1.0:0.94);
-      const h=horiz ? w*0.5 : 14+5*((cy-70)/430);
-      stacks.push({cx,cy,w,h,ang,side});
+      // h = 單張牌的俯視深度；lift = 每層牌的厚度（立體高度）。
+      // 兩層墩總高 = h + 2*lift，單張墩只有 h + lift，一眼分得出。
+      const h=w*0.46;
+      const lift=horiz ? Math.max(5,h*0.52) : 5+2.5*((cy-70)/430);
+      stacks.push({cx,cy,w,h,lift,ang,side});
     }
   });
   const TOTAL=72;
@@ -759,22 +762,57 @@ function renderWalls(wallCount, opening){
   }
   const empty=new Set(); for(let k=0;k<gap;k++) empty.add((OPEN+k)%TOTAL);
   const tail=(OPEN-1+TOTAL)%TOTAL;
+  // 摸牌端第一墩：wallCount 為奇數時只剩底層一張（上層已被摸走），
+  // 畫成明顯矮一層；其餘墩都是上下兩層。
+  const drawEnd=(OPEN+gap)%TOTAL;
+  const singleStack=(wallCount%2===1 && filled>0) ? drawEnd : -1;
   let h='<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">'
     +'<stop offset="0" stop-color="#d7e9ff"/><stop offset=".35" stop-color="#6ea3e8"/>'
-    +'<stop offset=".55" stop-color="#3d74c4"/><stop offset="1" stop-color="#1c4480"/></linearGradient></defs>';
-  stacks.forEach((st,i)=>{
-    if(empty.has(i)) return;
-    const stroke=i===tail?'#ffcf3f':'#10294f', sw=i===tail?3.4:1.8;
-    const x=st.cx-st.w/2, y=st.cy-st.h/2;
-    // 往環外偏移方向（離中心）
-    const ox=(st.cx-500)/500*4, oy=(st.cy-285)/285*4;
-    h+=`<g transform="rotate(${st.ang.toFixed(1)} ${st.cx.toFixed(1)} ${st.cy.toFixed(1)})">`;
-    // 下層牌（深藍）+ 白色側邊 + 上層藍背
-    h+=`<rect x="${(x+ox).toFixed(1)}" y="${(y+oy).toFixed(1)}" width="${st.w.toFixed(1)}" height="${st.h.toFixed(1)}" rx="4" fill="#14356e" stroke="${stroke}" stroke-width="${sw}"/>`;
-    h+=`<rect x="${x.toFixed(1)}" y="${(y+st.h*0.62).toFixed(1)}" width="${st.w.toFixed(1)}" height="${(st.h*0.38).toFixed(1)}" rx="3" fill="#f4efe0" stroke="${stroke}" stroke-width="${sw}"/>`;
-    h+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${st.w.toFixed(1)}" height="${(st.h*0.66).toFixed(1)}" rx="4" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
-    h+=`<rect x="${(x+4).toFixed(1)}" y="${(y+3).toFixed(1)}" width="${(st.w-8).toFixed(1)}" height="4" rx="2" fill="#ffffff66"/>`;
-    h+='</g>';
+    +'<stop offset=".55" stop-color="#3d74c4"/><stop offset="1" stop-color="#1c4480"/></linearGradient>'
+    +'<linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">'
+    +'<stop offset="0" stop-color="#fffdf4"/><stop offset=".7" stop-color="#efe6cc"/>'
+    +'<stop offset="1" stop-color="#cbbd93"/></linearGradient></defs>';
+  // 遠的先畫、近的後畫，立體墩互相遮擋才正確
+  const order=stacks.map((st,i)=>i).filter(i=>!empty.has(i))
+    .sort((a,b)=>stacks[a].cy-stacks[b].cy);
+  const pt=(x,y)=>x.toFixed(1)+','+y.toFixed(1);
+  order.forEach(i=>{
+    const st=stacks[i];
+    const stroke=i===tail?'#ffcf3f':'#10294f', sw=i===tail?3.2:1.6;
+    const rad=st.ang*Math.PI/180;
+    const ux=Math.cos(rad), uy=Math.sin(rad);       // 沿牆方向
+    const nx=-uy, ny=ux;                            // 朝桌心方向（正面）
+    const layers=(i===singleStack)?1:2;
+    // 墩底陰影
+    h+=`<ellipse cx="${(st.cx+3).toFixed(1)}" cy="${(st.cy+st.h*0.55).toFixed(1)}" rx="${(st.w*0.55).toFixed(1)}" ry="${(st.h*0.42).toFixed(1)}" fill="#00000055"/>`;
+    // 由下層往上層畫：每層 = 白色正面（厚度 lift）+ 藍色頂面，
+    // 層與層之間有深色分界線；頂面逐層往上（螢幕上方）抬高。
+    for(let layer=0;layer<layers;layer++){
+      const topY=st.cy-(layer+1)*st.lift;           // 本層頂面中心 y
+      const cx=st.cx, cy=topY;
+      const hw=st.w/2, hd=st.h/2;
+      const c=[[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]]
+        .map(([a,b])=>[cx+ux*a+nx*b, cy+uy*a+ny*b]);
+      // 正面：取最靠螢幕下方（觀看者這側）的那條邊，往下擠出
+      // lift 高的白邊，四邊看到的立體面方向一致。
+      const edges=[[c[0],c[1]],[c[1],c[2]],[c[2],c[3]],[c[3],c[0]]];
+      // 可見面方向 = 觀看者南方 + 該墩朝桌外的方向
+      let ox=st.cx-500, oy=st.cy-285; const ol=Math.hypot(ox,oy)||1; ox/=ol; oy/=ol;
+      const vx=ox*0.6, vy=1+oy*0.6;
+      const score=e=>{const mx=(e[0][0]+e[1][0])/2-cx, my=(e[0][1]+e[1][1])/2-cy;
+        return mx*vx+my*vy;};
+      edges.sort((e1,e2)=>score(e2)-score(e1));
+      const f1=edges[0][0], f2=edges[0][1];
+      h+=`<polygon points="${pt(f1[0],f1[1])} ${pt(f2[0],f2[1])} ${pt(f2[0],f2[1]+st.lift)} ${pt(f1[0],f1[1]+st.lift)}" fill="url(#sg)" stroke="${stroke}" stroke-width="${sw}"/>`;
+      // 層間陰影線（壓在白邊上緣，兩層時看得出中間那條縫）
+      h+=`<line x1="${pt(f1[0],f1[1]+1.2).split(',')[0]}" y1="${(f1[1]+1.2).toFixed(1)}" x2="${f2[0].toFixed(1)}" y2="${(f2[1]+1.2).toFixed(1)}" stroke="#8a7c55" stroke-width="1.4"/>`;
+      // 藍色頂面
+      h+=`<polygon points="${c.map(p=>pt(p[0],p[1])).join(' ')}" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
+      // 頂面高光（沿牆方向一條，做出牌背弧面感）
+      const hx1=cx-ux*hw*0.72-nx*hd*0.35, hy1=cy-uy*hw*0.72-ny*hd*0.35;
+      const hx2=cx+ux*hw*0.72-nx*hd*0.35, hy2=cy+uy*hw*0.72-ny*hd*0.35;
+      h+=`<line x1="${hx1.toFixed(1)}" y1="${hy1.toFixed(1)}" x2="${hx2.toFixed(1)}" y2="${hy2.toFixed(1)}" stroke="#ffffff88" stroke-width="2.4" stroke-linecap="round"/>`;
+    }
   });
   $('wallSvg').innerHTML=h;
 }
