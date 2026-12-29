@@ -520,6 +520,7 @@ function doDiscard(room, seat, tile) {
     nextDraw(room);
   } else {
     g.claims = claims;
+    g._claimsSince = Date.now();
     g.turnPhase = 'claims';
     // 電腦宣告者稍後回應
     for (const s of Object.keys(claims)) {
@@ -646,6 +647,8 @@ function settleWin(room, winners, notice = null) {
   const { base, tai } = room.settings;
   const details = [];
   for (const w of winners) {
+    // 胡的那張：放槍/搶槓是 w.tile；自摸是剛摸入的 drawnTile（結算顯示放最右邊）
+    const winningTile = w.tile ?? (w.selfDraw && g.current === w.seat ? g.drawnTile : null);
     if (!w.selfDraw) g.hands[w.seat].push(w.tile);
     const winType = isWinning(g.hands[w.seat], g.melds[w.seat].length, room.settings.ligu);
     const t = calcTai(room, w.seat, winType, w.selfDraw, w.ctx || {});
@@ -666,7 +669,7 @@ function settleWin(room, winners, notice = null) {
       g.scores[w.from] -= pay; g.scores[w.seat] += pay;
     }
     details.push({
-      seat: w.seat, selfDraw: w.selfDraw, from: w.from ?? null,
+      seat: w.seat, selfDraw: w.selfDraw, from: w.from ?? null, winningTile,
       hand: sortHand(g.hands[w.seat].slice()), melds: g.melds[w.seat],
       flowers: g.flowers[w.seat], taiList: t.list, taiTotal: t.total, payments,
     });
@@ -749,18 +752,20 @@ function botDiscardTile(room, seat) {
   }
   return worst;
 }
-function maybeBotAct(room) {
+function botActNow(room, seat) {
   const g = room.game;
-  if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
-  const seat = g.current;
-  if (!room.players[seat].bot) return;
-  setTimeout(() => {
-    if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat) return;
+  if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat) return;
+  try {
     if (isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu)) {
       settleWin(room, [{ seat, selfDraw: true, ctx: selfDrawContext(room, seat) }]);
       return;
     }
-    if (g.miji && g.miji[seat]) { doDiscard(room, seat, g.drawnTile); return; } // 咪機自動摸打
+    if (g.miji && g.miji[seat]) {
+      // 咪機自動摸打；drawnTile 為 null（碰/槓後等）時改打合法牌，避免卡死
+      if (g.drawnTile !== null && g.drawnTile !== undefined && doDiscard(room, seat, g.drawnTile)) return;
+      if (doDiscard(room, seat, botDiscardTile(room, seat))) return;
+      throw new Error('miji bot discard failed');
+    }
     if (canDeclareMiji(room, seat)) {
       const hint = discardTenpaiHints(room, seat)[0];
       if (hint && declareMiji(room, seat, hint.discard)) return;
@@ -770,9 +775,61 @@ function maybeBotAct(room) {
       doSelfKong(room, seat, kongs[0]);
       return;
     }
-    doDiscard(room, seat, botDiscardTile(room, seat));
-  }, BOT_DELAY);
+    if (doDiscard(room, seat, botDiscardTile(room, seat))) return;
+    throw new Error('bot discard failed');
+  } catch (e) {
+    // 電腦動作例外時保底：逐張試打合法牌，絕不讓牌局卡死
+    console.error('botActNow fallback', e);
+    if (room.phase === 'playing' && g.turnPhase === 'discard' && g.current === seat) {
+      for (const t of [...new Set(g.hands[seat])]) {
+        if (doDiscard(room, seat, t)) return;
+      }
+    }
+  }
 }
+function maybeBotAct(room) {
+  const g = room.game;
+  if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
+  const seat = g.current;
+  if (!room.players[seat].bot) return;
+  g._botTurnSince = Date.now(); g._botTurnSeat = seat;
+  g._botTurnKey = [g.handNumber, g.discardCount, seat, g.hands[seat].length,
+    g.melds[seat].length, g.wall.length].join('|');
+  setTimeout(() => botActNow(room, seat), BOT_DELAY);
+}
+/* 防卡死 watchdog：電腦回合或宣告等待超過數秒無進展時強制推進。
+   正常 BOT_DELAY 約 1 秒，4 秒未動視為計時器遺失/例外，重新執行。 */
+function watchdogTick() {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    const g = room.game;
+    if (!g || room.phase !== 'playing') continue;
+    try {
+      if (g.turnPhase === 'discard' && room.players[g.current] && room.players[g.current].bot) {
+        if (!g._botTurnSince) { g._botTurnSince = now; g._botTurnSeat = g.current; }
+        else if (now - g._botTurnSince > 4000) {
+          g._botTurnSince = now;
+          botActNow(room, g.current);
+        }
+      } else if (g.turnPhase === 'claims' && g.claims) {
+        if (!g._claimsSince) g._claimsSince = now;
+        else if (now - g._claimsSince > 4000) {
+          // 先讓未回應的電腦宣告，再嘗試結算（真人仍有原本 30 秒逾時）
+          for (const s of Object.keys(g.claims)) {
+            if (!g.claims[s].response && room.players[s] && room.players[s].bot)
+              botClaim(room, Number(s));
+          }
+          if (g.claims && canResolveClaimsEarly(g.claims)) resolveClaims(room);
+          if (g.turnPhase === 'claims') g._claimsSince = now; // 等真人，不重複催
+        }
+      } else {
+        g._claimsSince = null;
+      }
+      if (g.turnPhase !== 'discard') g._botTurnSince = null;
+    } catch (e) { console.error('watchdog', e); }
+  }
+}
+setInterval(watchdogTick, 1000).unref();
 function botClaim(room, seat) {
   const g = room.game;
   if (!g.claims || !g.claims[seat] || g.claims[seat].response) return;
@@ -836,6 +893,7 @@ function doSelfKong(room, seat, opt) {
   g.pendingKong = { seat, tile: opt.tile };
   g.lastDiscard = { tile: opt.tile, from: seat, kongRob: true };
   g.claims = claims;
+  g._claimsSince = Date.now();
   g.turnPhase = 'claims';
   log(room, room.players[seat].name + ' 補槓 ' + TILE_NAMES[opt.tile] + '（可搶槓）');
   for (const s of Object.keys(claims))
@@ -1139,4 +1197,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji, settleWin };
