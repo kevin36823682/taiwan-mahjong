@@ -191,7 +191,8 @@ function discardTenpaiHints(room, seat) {
   return hints;
 }
 
-/* 咪機：須門清（無任何吃/碰/槓副露，花牌不影響），自己前 8 次摸打內、自己回合打某張後嚴格聽牌時可宣告；
+/* 咪機：須門清（無任何吃/碰/槓副露，花牌不影響），且桌上任何一家都還沒有吃/碰/槓副露
+   （8張內有人吃碰了，全桌都不可以再喊咪機），自己前 8 次摸打內、自己回合打某張後嚴格聽牌時可宣告；
    宣告即打出該張，之後鎖牌：自動摸打、不能吃碰槓（只能胡），
    胡牌+8台，未胡/流局不罰。
    資格審查：drawCounts 是各家自己的摸牌次數（莊家起手摸算第1次，
@@ -203,7 +204,7 @@ function canDeclareMiji(room, seat) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.current !== seat || g.turnPhase !== 'discard') return false;
   if (g.miji && g.miji[seat]) return false;
-  if ((g.melds[seat] || []).length) return false; // 有吃/碰/槓（含暗槓）副露非門清，不可咪機（花牌不算副露）
+  if ((g.melds || []).some(m => (m || []).length)) return false; // 桌上任何一家有吃/碰/槓（含暗槓）副露，全桌不可咪機（花牌不算副露）
   if ((g.drawCounts[seat] || 0) > 8) return false;
   const ownDiscards = Array.isArray(g.ownDiscardCounts)
     ? (g.ownDiscardCounts[seat] || 0)
@@ -1236,7 +1237,7 @@ function handleAction(room, seat, body) {
   }
   if (type === 'miji') {
     if (!declareMiji(room, seat, Number(body.tile)))
-      return { error: '現在不能咪機（須門清無副露、前8次摸打內、打出後聽牌）' };
+      return { error: '現在不能咪機（須門清且桌上無人吃碰槓、前8次摸打內、打出後聽牌）' };
     return { ok: true };
   }
   if (type === 'discard') {
