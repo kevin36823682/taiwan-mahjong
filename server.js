@@ -988,6 +988,7 @@ function finishHand(room, dealerStays) {
       gameId: g.grabId || null,
       handNumber: g.handNumber, windRound: g.windRound,
       gameEnd: room.phase === 'gameEnd',
+      base: room.settings.base, tai: room.settings.tai,
       type: g.result.type,
       players: room.players.map(p => p ? { name: p.name, bot: !!p.bot } : null),
       scores: g.scores.slice(),
