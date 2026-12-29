@@ -14,15 +14,30 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#06231a;
+  /* PWA 加到主畫面後 viewport-fit=cover 會讓畫面延伸到狀態列／瀏海底下，
+     所有邊緣元素都要預留 safe-area，否則首頁頂部會被狀態列擋住。 */
+  :root { --sat:env(safe-area-inset-top,0px); --sar:env(safe-area-inset-right,0px);
+    --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); }
+  html, body { margin:0; padding:0; height:100%; height:100dvh; width:100dvw;
+    overflow:hidden; background:#06231a;
     font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif; color:#fff; }
-  #app { height:var(--appH,100dvh); width:100vw; position:relative; overflow:hidden;
+  #app { height:var(--appH,100dvh); width:100dvw; position:relative; overflow:hidden;
     background:radial-gradient(ellipse at 50% 42%,#1a8a63 0%,#0e6647 48%,#073d2a 78%,#04241a 100%); }
+  /* 首頁／大廳：內容比橫向螢幕高時必須能捲動，而且捲得到最上面。
+     不能用 justify-content:center（置中溢出時頂部會被裁掉且捲不回去），
+     改用首尾 auto margin：放得下時置中，放不下時從安全區下方開始捲動。 */
   .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; gap:14px; padding:16px; overflow:auto; z-index:5; }
+    justify-content:flex-start; gap:14px; z-index:5;
+    padding:calc(16px + var(--sat)) calc(16px + var(--sar))
+      calc(16px + var(--sab)) calc(16px + var(--sal));
+    overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain; scrollbar-width:thin; }
+  .screen > * { flex:none; }
+  .screen > *:first-child { margin-top:auto; }
+  .screen > *:last-child { margin-bottom:auto; }
   h1 { margin:0; font-size:clamp(26px,6vmin,44px); letter-spacing:2px; text-shadow:0 2px 6px #0008; }
   .card { background:#ffffff14; border:1px solid #ffffff33; border-radius:16px; padding:18px;
-    width:min(480px,94vw); display:flex; flex-direction:column; gap:12px; backdrop-filter:blur(4px); }
+    width:min(480px,calc(100dvw - var(--sal) - var(--sar) - 32px)); display:flex; flex-direction:column; gap:12px; backdrop-filter:blur(4px); }
   label { font-size:14px; opacity:.9; }
   input, select { width:100%; padding:11px; border-radius:10px; border:1px solid #ffffff44;
     background:#00000033; color:#fff; font-size:17px; }
@@ -34,15 +49,16 @@
   button:disabled { opacity:.45; cursor:not-allowed; }
   button.secondary { background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
   .err { color:#ffb3b3; min-height:20px; text-align:center; }
-  body.pseudo-fs #app { position:fixed; inset:0; height:var(--appH,100dvh); width:100vw; }
+  body.pseudo-fs #app { position:fixed; inset:0; height:var(--appH,100dvh); width:100dvw; }
   #iosHint { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
-    z-index:200; width:min(520px,94vw); background:#10251dee; border:1px solid #f5b301; border-radius:14px;
+    z-index:200; width:min(520px,calc(100dvw - var(--sal) - var(--sar) - 24px)); background:#10251dee; border:1px solid #f5b301; border-radius:14px;
     padding:12px 14px; font-size:15px; line-height:1.6; text-align:center; box-shadow:0 8px 30px #000a; display:none; }
   #iosHint button { margin-top:8px; padding:8px 16px; font-size:15px; }
   .hint { font-size:13px; opacity:.75; text-align:center; line-height:1.5; }
 
   /* ===== 透視牌桌 ===== */
-  #table { position:absolute; inset:0; display:none; }
+  #table { position:absolute; top:var(--sat); right:var(--sar); bottom:var(--sab);
+    left:var(--sal); display:none; }
   .felt { position:absolute; inset:0.5% 0.3% calc(var(--handH) + 0.5dvh); border-radius:18px;
     clip-path:polygon(19% 0,81% 0,100% 100%,0 100%);
     background:
@@ -128,7 +144,7 @@
 
   /* 牌牆：等比例 SVG 方環（meet 不拉伸，置中於桌面上方） */
   #wallSvg { position:absolute; left:50%; top:0; transform:translateX(-50%);
-    width:86vw; height:calc(100dvh - var(--handH) - 4dvh);
+    width:86%; height:calc(100% - var(--handH) - 4dvh);
     z-index:2; pointer-events:none; }
 
   /* 棄牌池：牆內、各家面前、朝向該玩家 */
@@ -154,9 +170,9 @@
     box-shadow:0 0 18px #2ee66b, 0 0 6px #2ee66b; transform:scale(1.14); }
 
   /* 自己手牌：盡量大、滿寬 */
-  :root { --handW: min(calc((100vw - 30px) / 17.7), 10.2dvh); --handH: calc(var(--handW) * 1.45); }
+  :root { --handW: min(calc((100dvw - var(--sal) - var(--sar) - 30px) / 17.7), 10.2dvh); --handH: calc(var(--handW) * 1.45); }
   #myHand { position:absolute; left:50%; bottom:.4dvh; transform:translateX(-50%); z-index:7;
-    display:flex; gap:2px; justify-content:center; align-items:flex-end; width:100vw; padding:0 6px; }
+    display:flex; gap:2px; justify-content:center; align-items:flex-end; width:100%; padding:0 6px; }
   .tile.hand-tile { width:var(--handW); height:var(--handH); cursor:pointer;
     transition:transform .08s; border-radius:9%; }
   .tile.hand-tile.selected { transform:translateY(-16px); outline:3px solid #ffcf3f; }
@@ -171,7 +187,7 @@
     background:#000000e6; border:2.5px solid #ffcf3f; border-radius:18px;
     padding:8px 16px; color:#ffcf3f;
     font-size:clamp(17px,2.7vmin,24px); font-weight:800; line-height:1.15;
-    max-width:min(94vw,1100px); pointer-events:none;
+    max-width:min(calc(100dvw - var(--sal) - var(--sar) - 16px),1100px); pointer-events:none;
     box-shadow:0 6px 20px #000c, 0 0 16px #ffcf3f66; }
   #tenpaiHint .tile { width:clamp(27px,4.2vmin,46px);
     height:clamp(39px,6.1vmin,66px); }
@@ -221,8 +237,8 @@
 
   /* 右上角選單（開闔式）：平常只留「☰ 設定」小按鈕，不擋牌桌；
      點開才在按鈕下方展開面板；每次載入／進房間預設收合，不記住展開狀態。房間代碼在左上角，永遠顯示。 */
-  #toolbar { position:absolute; top:6px; right:6px; display:flex; flex-direction:column;
-    align-items:flex-end; gap:6px; z-index:30; max-width:calc(100vw - 12px); }
+  #toolbar { position:absolute; top:calc(6px + var(--sat)); right:calc(6px + var(--sar)); display:flex; flex-direction:column;
+    align-items:flex-end; gap:6px; z-index:30; max-width:calc(100dvw - var(--sal) - var(--sar) - 12px); }
   #toolbar button { padding:8px 12px; font-size:14px; border-radius:9px; }
   #menuBtn { position:relative; background:#00000099; color:#fff;
     border:1px solid #ffffff66; box-shadow:0 2px 8px #0009; }
@@ -231,18 +247,19 @@
     width:9px; height:9px; border-radius:50%; background:#2ee66b;
     border:1.5px solid #fff; box-shadow:0 0 8px #2ee66bcc; }
   #toolbarPanel { display:none; flex-direction:column; gap:6px;
-    width:min(220px,calc(100vw - 12px)); max-height:calc(100dvh - 64px); overflow:auto;
+    width:min(220px,calc(100dvw - var(--sal) - var(--sar) - 12px));
+    max-height:calc(var(--appH,100dvh) - var(--sat) - var(--sab) - 64px); overflow:auto;
     padding:8px; background:#000000d9; border:1px solid #ffffff44; border-radius:14px;
     box-shadow:0 10px 32px #000c; backdrop-filter:blur(4px); }
   #toolbar.open #toolbarPanel { display:flex; }
   #toolbarPanel button { width:100%; text-align:center; white-space:nowrap; }
   #leaveBtn { background:#d92b2b; color:#fff; }
-  #roomCodeBox { position:absolute; top:6px; left:6px; z-index:30; background:#00000077;
+  #roomCodeBox { position:absolute; top:calc(6px + var(--sat)); left:calc(6px + var(--sal)); z-index:30; background:#00000077;
     padding:7px 13px; border-radius:10px; font-size:15px; }
   #roomCodeBox b { letter-spacing:2px; color:#ffcf3f; }
   #actions { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%);
     display:flex; flex-wrap:wrap; align-items:center; justify-content:center;
-    gap:14px; z-index:35; max-width:92vw; }
+    gap:14px; z-index:35; max-width:calc(100dvw - var(--sal) - var(--sar) - 16px); }
   #actions:not(:empty) { background:#000000b8; border:2px solid #ffcf3f88;
     border-radius:22px; padding:18px 24px; box-shadow:0 10px 40px #000000aa; }
   #actions .claim-label { color:#fff; font-size:22px; font-weight:bold; }
@@ -254,16 +271,19 @@
   #actions .pass { background:#ffffffdd; color:#333; }
   .tile.claim-tile { width:7vmin; height:10vmin; outline:3px solid #ffcf3f;
     box-shadow:0 0 16px #ffcf3f; }
-  #discardBtn { position:absolute; right:calc(min(360px,34vmin,22vw) + 18px);
-    bottom:calc(var(--handH) + 2dvh); z-index:25;
+  #discardBtn { position:absolute; right:calc(var(--sar) + min(360px,34vmin,22vw) + 18px);
+    bottom:calc(var(--sab) + var(--handH) + 2dvh); z-index:25;
     display:none; font-size:20px; padding:13px 24px; border-radius:50px; }
 
 
   /* 規則 / 台數說明：獨立 modal，首頁與牌局選單都能開，不影響結算視窗 */
   #infoOverlay { position:absolute; inset:0; z-index:80; display:none; align-items:center;
-    justify-content:center; padding:14px; background:#000000b8; }
+    justify-content:center; background:#000000b8;
+    padding:calc(14px + var(--sat)) calc(14px + var(--sar))
+      calc(14px + var(--sab)) calc(14px + var(--sal)); }
   #infoOverlay.open { display:flex; }
-  .info-card { width:min(860px,97vw); max-height:94dvh; display:flex; flex-direction:column;
+  .info-card { width:min(860px,calc(100dvw - var(--sal) - var(--sar) - 28px));
+    max-height:calc(var(--appH,100dvh) - var(--sat) - var(--sab) - 28px); display:flex; flex-direction:column;
     background:linear-gradient(160deg,#14532df2,#052e16f5); border:2px solid #ffcf3f88;
     border-radius:18px; box-shadow:0 18px 50px #000c; padding:16px; gap:12px; }
   .info-head { display:flex; align-items:center; gap:10px; }
@@ -282,7 +302,7 @@
   .info-table td.tai-num { text-align:center; font-weight:900; color:#ffe27a; white-space:nowrap; }
   .info-note { background:#ffffff14; border:1px solid #ffffff33; border-radius:12px; padding:10px 12px; }
   /* 本機戰績：牌局紀錄表格（一列一場，自己在玩家欄） */
-  .info-card.wide { width:min(1180px,98vw); }
+  .info-card.wide { width:min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px)); }
   .records-wrap { overflow-x:auto; overflow-y:auto; max-height:62dvh; border-radius:12px;
     border:1px solid #ffffff33; margin:10px 0 12px; -webkit-overflow-scrolling:touch; }
   .records-table { width:100%; min-width:780px; border-collapse:collapse;
@@ -309,19 +329,23 @@
   #clearRecordsBtn { background:#c62f2f; color:#fff; }
 
   .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
-    align-items:center; justify-content:center; padding:14px; }
-  .overlay .card { max-height:92dvh; overflow:auto; }
+    align-items:center; justify-content:center;
+    padding:calc(14px + var(--sat)) calc(14px + var(--sar))
+      calc(14px + var(--sab)) calc(14px + var(--sal)); }
+  .overlay .card { max-height:calc(var(--appH,100dvh) - var(--sat) - var(--sab) - 28px);
+    overflow:auto; }
   .result-line { line-height:1.7; font-size:16px; }
   /* 結算視窗：依視窗寬度放大，胡家全部牌（副露+手牌+胡牌張）一列完整顯示，
      牌寬依總張數自動縮放，絕不左右截斷、不出現橫向捲軸 */
-  .overlay .card.result-card { width:min(1180px,97vw); max-height:96dvh;
+  .overlay .card.result-card { width:min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px));
+    max-height:calc(var(--appH,100dvh) - var(--sat) - var(--sab) - 16px);
     overflow-y:auto; overflow-x:hidden; padding:14px 16px; gap:8px; }
   .result-card .result-line { line-height:1.45; font-size:clamp(13px,2.2vmin,16px); }
   .result-melds { display:flex; flex-wrap:nowrap; justify-content:center; align-items:flex-end;
     gap:clamp(4px,1vw,12px); width:100%; max-width:100%; }
   .result-melds .meld { flex:none; }
   .result-melds .tile.meld-tile {
-    width:min(56px, calc((min(1180px,97vw) - 150px) / var(--rt-count,17)));
+    width:min(56px, calc((min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px)) - 150px) / var(--rt-count,17)));
     height:auto; aspect-ratio:48/69; }
   .result-melds .tile.winning-tile { margin-left:clamp(5px,1.2vw,14px); }
   .result-scores { display:flex; flex-wrap:wrap; gap:4px 22px; justify-content:center; }
@@ -373,8 +397,18 @@
     #poolLeft { left:31%; top:50.5%; }
     #poolRight { right:28.5%; top:50.5%; }
   }
+  /* 橫向手機高度有限：首頁縮小間距，盡量一頁看完，仍放不下就捲動 */
+  @media (orientation:landscape) and (max-height:540px) {
+    .screen { gap:8px; padding-top:calc(10px + var(--sat));
+      padding-bottom:calc(10px + var(--sab)); }
+    h1 { font-size:clamp(22px,5vmin,32px); }
+    .card { padding:12px 14px; gap:8px; }
+    input, select { padding:8px 10px; font-size:16px; }
+    button { padding:9px 16px; }
+    .err { min-height:0; }
+  }
   @media (orientation:portrait) {
-    :root { --handW: min(calc((100vw - 24px) / 17.7), 11dvh); }
+    :root { --handW: min(calc((100dvw - var(--sal) - var(--sar) - 24px) / 17.7), 11dvh); }
     #poolLeft { left:26%; } #poolRight { right:26%; }
     .tile.pool-tile { width:4.9vmin; height:7.0vmin; }
     .tile.meld-tile { width:4.2vmin; height:6.0vmin; }
@@ -811,7 +845,7 @@ const RULES_HTML=`
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
     <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 4 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
-    <li><b>斷線顯示</b>：真人玩家滑掉畫面／切到背景會立即顯示斷線（名牌變灰「🔴斷線」），或超過 8 秒沒連線也視為斷線；回到前景重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
+    <li><b>斷線顯示</b>：真人玩家滑掉畫面／切到背景會立即顯示斷線（名牌變灰「🔴斷線」），或超過 3 秒沒連線也視為斷線；回到前景重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
   </ul>
   <h3>食替</h3>
   <ul>
@@ -1969,7 +2003,7 @@ function sendPresence(online,useBeacon){
   try{ fetch('/api/presence',{method:'POST',headers:{'Content-Type':'application/json'},
     body:payload,keepalive:true}).catch(()=>{}); }catch(e){}
 }
-// 手機滑掉/切背景：立即 beacon 標記斷線（不等 8 秒心跳逾時）；
+// 手機滑掉/切背景：立即 beacon 標記斷線（不等 3 秒心跳逾時）；
 // 背景期間 poll() 會停，避免背景輪詢把 explicitOffline 又清掉。
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) sendPresence(false,true);
