@@ -48,6 +48,12 @@
   button:active { transform:translateY(1px); }
   button:disabled { opacity:.45; cursor:not-allowed; }
   button.secondary { background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
+  /* 分享連結：等待室最上方醒目大按鈕，所有玩家可見，不用捲動 */
+  #shareLinkBtn { position:sticky; top:0; z-index:2; width:100%; padding:16px 18px;
+    font-size:21px; font-weight:900; background:#f5b301; color:#3a2a00;
+    border:3px solid #ffe27a; border-radius:14px; box-shadow:0 4px 14px #000a; }
+  #shareLinkUrl { word-break:break-all; user-select:all; -webkit-user-select:all;
+    font-size:13px; text-align:center; opacity:.9; }
   .err { color:#ffb3b3; min-height:20px; text-align:center; }
   body.pseudo-fs #app { position:fixed; inset:0; height:var(--appH,100dvh); width:100dvw; }
   #iosHint { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
@@ -1738,10 +1744,10 @@ function renderLobby(){
   $('overlayCard').className='card';
   $('overlayCard').innerHTML=`
     <h2 style="margin:0;text-align:center">等待室</h2>
+    <button id="shareLinkBtn">🔗 分享連結給朋友加入</button>
+    <div id="shareLinkUrl">${shareJoinUrl(location.origin,view.code)}</div>
+    <div class="hint" id="shareLinkMsg">朋友點連結自動帶入房號，輸入名字即可加入</div>
     <div style="text-align:center;font-size:20px">房間代碼 <b style="letter-spacing:3px;color:#ffcf3f">${view.code}</b></div>
-    <div class="hint">按「分享連結」傳給朋友，朋友點連結自動帶入房號加入</div>
-    <button id="shareLinkBtn" class="secondary">🔗 分享連結（複製加入網址）</button>
-    <div class="hint" id="shareLinkMsg"></div>
     <div class="result-line">${seats}</div>
     <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}｜吃碰 ${view.settings.claimSeconds?view.settings.claimSeconds+' 秒':'不限'}｜出牌 ${view.settings.discardSeconds?view.settings.discardSeconds+' 秒':'不限'}</div>
     ${isHost?'<button id="startBtn">開始遊戲（抓位，空位補電腦）</button><button id="cancelRoomBtn" style="background:#d92b2b;color:#fff">取消開桌（解散房間）</button>':'<div class="hint">等待桌主開始…</div><button id="leaveRoomBtn" style="background:#d92b2b;color:#fff">離開房間</button>'}`;
