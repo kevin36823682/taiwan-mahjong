@@ -537,6 +537,7 @@ function drawTile(room, seat, source = 'draw') {
   while (g.wall.length > 0) {
     const t = g.wall.pop();
     if (t >= 34) {
+      clearPassLocks(g, seat); // 摸花補花解除過水碰/過水胡
       g.flowers[seat].push(t);
       log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[t]);
       if (src === 'draw') src = 'flower';
@@ -587,6 +588,7 @@ function startHand(room) {
   g.selectedTiles = [null,null,null,null]; g._timer = null; g._claimsSince = null;
   g.ownTurnCounts = [0,0,0,0]; // 各家自己的摸牌回合數（碰後同回合不可補槓，下一輪自己摸牌才可）
   g.pongPassLocks = [[],[],[],[]]; // 過水碰：過碰同張牌在自己下次打牌前不可再碰
+  g.winPassLocks = [[],[],[],[]]; // 過水胡：過胡時整組聽牌在解除前都不可再胡
   g.endSummaryViewed = [false,false,false,false]; // 最後一局先看胡牌結算，按下一步才看總結（各家獨立、伺服器同步）
   // 發牌 16 張（含補花）
   for (let i = 0; i < 16; i++)
@@ -748,8 +750,9 @@ function chowForbidden(tile, combo) {
   return out;
 }
 /* 過水碰：可碰卻沒碰（過／逾時／被優先權跳過／改選其他宣告）的牌，
-   在自己下次打牌前不能再碰同張；自己打出一張後解除。只限制碰，
-   吃、槓、胡不受影響。電腦宣告同樣只用 doDiscard 產生的 acts。 */
+   在解除前不能再碰同張；自己打牌、摸花補花、暗槓、自己補槓可解除
+   （明槓不解除）。只限制碰，吃、槓、胡不受影響。
+   電腦宣告同樣只用 doDiscard 產生的 acts。 */
 function pongPassLocks(g) {
   if (!Array.isArray(g.pongPassLocks) || g.pongPassLocks.length !== 4)
     g.pongPassLocks = [[], [], [], []];
@@ -767,6 +770,40 @@ function recordPongPasses(g, entries, tile) {
       locks[seat].push(tile);
   }
 }
+/* 過水胡：可胡卻沒胡（過／逾時／改選吃碰槓）時，不只同張，
+   當下整組聽牌（例如聽2/5/8萬過5萬，2/5/8萬全鎖）在解除前
+   都不能再胡（含搶槓）；鎖定集合在過胡當下固定，手牌之後
+   改變不增減。自己打牌、摸花補花、暗槓、自己補槓可解除
+   （明槓不解除）。只限制胡別人的牌，自摸不受影響。
+   電腦宣告同樣只用產生的 acts。 */
+function winPassLocks(g) {
+  if (!Array.isArray(g.winPassLocks) || g.winPassLocks.length !== 4)
+    g.winPassLocks = [[], [], [], []];
+  return g.winPassLocks;
+}
+function isWinPassLocked(g, seat, tile) {
+  return winPassLocks(g)[seat].includes(tile);
+}
+function recordWinPasses(g, entries, tile, room) {
+  const locks = winPassLocks(g);
+  for (const [seatKey, c] of entries) {
+    const seat = Number(seatKey);
+    if (!c.acts.includes('win') || (c.response && c.response.type === 'win')) continue;
+    // 鎖整組聽牌：過胡當下手牌能胡的每一張都鎖（resolveClaims 在
+    // 吃碰槓套用前呼叫，手牌仍是過胡當下的牌；無 room 時退回同張）
+    const waits = room
+      ? Array.from({ length: 34 }, (_, t) => t).filter(t =>
+          isWinning(g.hands[seat].concat(t), g.melds[seat].length, room.settings.ligu))
+      : [tile];
+    for (const t of waits) if (!locks[seat].includes(t)) locks[seat].push(t);
+    locks[seat].sort((a, b) => a - b);
+  }
+}
+/* 解除過水：自己打牌、摸花補花、暗槓、自己補槓（明槓不解除） */
+function clearPassLocks(g, seat) {
+  pongPassLocks(g)[seat] = [];
+  winPassLocks(g)[seat] = [];
+}
 /* 家規：明槓不能槓上家打出的牌。claimant 的上家是 (claimant + 3) % 4，
    即 discarder === (claimant + 3) % 4（等同 claimant === (discarder + 1) % 4）時不可槓；
    碰、胡不限來源，吃牌仍只限上家。電腦宣告同樣只用這裡產生的 acts。 */
@@ -779,7 +816,7 @@ function doDiscard(room, seat, tile) {
   if (idx === -1) return false;
   if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(tile)) return false; // 食替
   g.forbidden = null;
-  pongPassLocks(g)[seat] = []; // 自己已打牌，過水碰解除
+  clearPassLocks(g, seat); // 自己已打牌，過水碰/過水胡解除
   clearGameTimer(room, 'discard');
   if (Array.isArray(g.selectedTiles)) g.selectedTiles[seat] = null;
   if (g.openKongNoSelfWinSeat === seat) g.openKongNoSelfWinSeat = null; // 已打牌，限制結束
@@ -801,7 +838,7 @@ function doDiscard(room, seat, tile) {
   for (let s = 0; s < 4; s++) {
     if (s === seat) continue;
     const acts = [];
-    if (isWinning(g.hands[s].concat(tile), g.melds[s].length, room.settings.ligu)) acts.push('win');
+    if (!isWinPassLocked(g, s, tile) && isWinning(g.hands[s].concat(tile), g.melds[s].length, room.settings.ligu)) acts.push('win'); // 過水胡鎖定中不給胡
     if (g.miji && g.miji[s]) { // 咪機鎖牌：不能吃碰槓，只能胡
       if (acts.length) claims[s] = { acts, combos: [], response: null };
       continue;
@@ -866,6 +903,7 @@ function resolveClaims(room) {
   // 提前結算：未回應的低優先權者視為過（吃牌面板隨 claims 清除消失）
   for (const [, c] of entries) if (!c.response) c.response = { type: 'pass', skipped: true };
   if (!(g.lastDiscard && g.lastDiscard.kongRob)) recordPongPasses(g, entries, g.lastDiscard.tile); // 過水碰
+  recordWinPasses(g, entries, g.lastDiscard.tile, room); // 過水胡整組聽牌（含搶槓過胡）
   const { tile, from } = g.lastDiscard;
   const winners = entries.filter(([, c]) => c.response.type === 'win').map(([s]) => Number(s));
   const claims = g.claims;
@@ -1244,6 +1282,7 @@ function doSelfKong(room, seat, opt) {
   if (opt.kind === 'ankan') { // 暗槓不可搶槓
     removeTiles(g.hands[seat], opt.tile, 4);
     g.melds[seat].push({ type: 'ankan', tiles: [opt.tile, opt.tile, opt.tile, opt.tile], from: seat });
+    clearPassLocks(g, seat); // 暗槓解除過水碰/過水胡
     log(room, room.players[seat].name + ' 暗槓'); callEvent(room, seat, '槓');
     g.openKongNoSelfWinSeat = null; // 暗槓可槓上自摸，即使已聽牌
     g.drawnTile = drawTile(room, seat, 'kong');
@@ -1252,11 +1291,12 @@ function doSelfKong(room, seat, opt) {
     return;
   }
   // 補槓：先開搶槓窗口，他家可胡這張（搶槓），無人胡才成立
+  clearPassLocks(g, seat); // 自己補槓解除過水碰/過水胡
   const claims = {};
   for (let s = 0; s < 4; s++) {
     if (s === seat) continue;
-    if (isWinning(g.hands[s].concat(opt.tile), g.melds[s].length, room.settings.ligu))
-      claims[s] = { acts: ['win'], combos: [], response: null };
+    if (!isWinPassLocked(g, s, opt.tile) && isWinning(g.hands[s].concat(opt.tile), g.melds[s].length, room.settings.ligu))
+      claims[s] = { acts: ['win'], combos: [], response: null }; // 過水胡鎖定中不可搶槓胡鎖定牌
   }
   if (!Object.keys(claims).length) { executeAddedKong(room, seat, opt.tile); return; }
   g.pendingKong = { seat, tile: opt.tile };
@@ -1361,6 +1401,7 @@ function playerView(room, seat, now = Date.now()) {
       claimKongRob: !!(g.lastDiscard && g.lastDiscard.kongRob),
       myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
       myPongPassLocks: seat >= 0 ? pongPassLocks(g)[seat].slice() : [],
+      myWinPassLocks: seat >= 0 ? winPassLocks(g)[seat].slice() : [],
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
       mijiEvent: g.mijiEvent || null, callEvent: g.callEvent || null,
@@ -1641,4 +1682,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS };
+module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS };
