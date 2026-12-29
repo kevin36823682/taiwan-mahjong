@@ -137,6 +137,27 @@ function tenpaiWaits(room, seat) {
   if (hand.length !== 16 - 3 * g.melds[seat].length) return [];
   return waitsForHand(room, seat, hand, visibleCounts(room, seat, hand));
 }
+/* 是否已聽牌（等待張數 16-3*副露，任一張進來能胡）。
+   明槓家規用：明槓別人打的牌前若已聽牌，槓後補摸那張不能自摸，
+   必須打牌；沒聽牌才明槓則補摸可槓上開花。自己摸到補槓、
+   暗槓不受此限（即使已聽牌也可槓上自摸）。 */
+function isTenpaiHand(room, seat, hand = room.game.hands[seat]) {
+  const g = room.game;
+  if (hand.length !== 16 - 3 * g.melds[seat].length) return false;
+  for (let t = 0; t < 34; t++)
+    if (isWinning(hand.concat(t), g.melds[seat].length, room.settings.ligu)) return true;
+  return false;
+}
+function selfWinBlocked(room, seat) {
+  const g = room.game;
+  return !!(g && g.openKongNoSelfWinSeat === seat);
+}
+function canSelfWin(room, seat) {
+  const g = room.game;
+  return !!(g && room.phase === 'playing' && g.current === seat &&
+    g.turnPhase === 'discard' && !selfWinBlocked(room, seat) &&
+    isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu));
+}
 /* 打牌聽牌提示（只算自己）：自己回合摸入後（17-3*副露張），
    逐一試打每一種手牌，打完聽牌才列出：打哪張、聽哪些、剩幾張。
    食替禁打的牌不列。剩餘張數扣掉看得到的牌（含剛打出的那張，
@@ -245,6 +266,72 @@ function isPinghu(room, seat, selfDraw, winTile) {
   return true;
 }
 
+/* 獨聽台：單吊 / 邊張 / 中洞各 1 台，最多只計一種。
+   先拿掉胡牌張還原聽牌型，必須只有一種牌能胡（獨聽）才計；
+   兩頭聽、雙碰等多種等待不計。再枚舉胡牌拆解，依胡牌張在
+   拆解中的角色分類：補成將=單吊、12聽3或89聽7=邊張、
+   嵌張聽中間=中洞。同一手有多種拆解也只回傳一種。 */
+function winningWaitTai(room, seat, winTile) {
+  const g = room.game;
+  const hand = g.hands[seat];
+  if (!Number.isInteger(winTile) || winTile < 0 || winTile >= 34) return null;
+  const idx = hand.indexOf(winTile);
+  if (idx < 0) return null;
+  const before = hand.slice();
+  before.splice(idx, 1);
+  const meldCount = g.melds[seat].length;
+  const waits = [];
+  for (let t = 0; t < 34; t++)
+    if (isWinning(before.concat(t), meldCount, !!(room.settings && room.settings.ligu))) waits.push(t);
+  if (waits.length !== 1 || waits[0] !== winTile) return null;
+
+  const beforeCounts = counts(before);
+  const found = new Set();
+  const collectSets = (c, setsNeeded, sets, out) => {
+    if (setsNeeded === 0) {
+      if (c.every(v => v === 0)) out.push(sets.slice());
+      return;
+    }
+    const i = c.findIndex(v => v > 0);
+    if (i < 0) return;
+    if (c[i] >= 3) {
+      c[i] -= 3; sets.push([i, i, i]);
+      collectSets(c, setsNeeded - 1, sets, out);
+      sets.pop(); c[i] += 3;
+    }
+    if (i < 27 && i % 9 <= 6 && c[i + 1] > 0 && c[i + 2] > 0) {
+      c[i]--; c[i + 1]--; c[i + 2]--; sets.push([i, i + 1, i + 2]);
+      collectSets(c, setsNeeded - 1, sets, out);
+      sets.pop(); c[i]++; c[i + 1]++; c[i + 2]++;
+    }
+  };
+
+  const c = counts(hand);
+  const setsNeeded = 5 - meldCount;
+  if (setsNeeded < 0) return null;
+  for (let pair = 0; pair < 34; pair++) {
+    if (c[pair] < 2) continue;
+    const rest = c.slice();
+    rest[pair] -= 2;
+    const decompositions = [];
+    collectSets(rest, setsNeeded, [], decompositions);
+    for (const sets of decompositions) {
+      if (pair === winTile && beforeCounts[winTile] === 1) found.add('單吊');
+      for (const set of sets) {
+        if (!set.includes(winTile) || set[0] === set[1]) continue; // 只看順子
+        const rank = winTile % 9 + 1;
+        const startRank = set[0] % 9 + 1;
+        if ((startRank === 1 && rank === 3) || (startRank === 7 && rank === 7))
+          found.add('邊張');
+        else if (winTile === set[1]) found.add('中洞');
+      }
+    }
+  }
+  // 多種拆解同時成立時只計一種（台數相同，名稱優先序固定）
+  for (const name of ['單吊', '邊張', '中洞']) if (found.has(name)) return name;
+  return null;
+}
+
 /* ---------- 台數計算（常見台，見 README） ----------
    ctx: {tile, haidi, gangShang, qiangGang} 時機台旗標 */
 function calcTai(room, seat, winType, selfDraw, ctx = {}) {
@@ -260,6 +347,10 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
   if (ctx.gangShang) add('槓上開花', 1);
   if (ctx.qiangGang) add('搶槓', 1);
   if (winType === 'standard' && isPinghu(room, seat, selfDraw, ctx.tile)) add('平胡', 2);
+  if (winType === 'standard') {
+    const waitTai = winningWaitTai(room, seat, ctx.tile);
+    if (waitTai) add(waitTai, 1); // 單吊/邊張/中洞，最多一種
+  }
   if (g.miji && g.miji[seat]) add('咪機', 8); // 咪機胡牌+8台，未胡/流局不罰
   if (seat === g.dealer) add(g.dealerStreak > 0 ? `莊家連${g.dealerStreak}拉${g.dealerStreak}` : '莊家', 1 + g.dealerStreak * 2);
   const openMelds = melds.filter(m => m.type !== 'ankan');
@@ -330,8 +421,8 @@ function validPlayerName(n) {
 }
 function sanitizeSettings(s) {
   s = s || {};
-  const base = [30, 100, 300, 500, 1000].includes(Number(s.base)) ? Number(s.base) : 300;
-  const tai = [10, 20, 100, 50, 200].includes(Number(s.tai)) ? Number(s.tai) : 100;
+  const base = [30, 50, 100, 200, 300, 500, 1000].includes(Number(s.base)) ? Number(s.base) : 300;
+  const tai = [10, 20, 50, 100, 200].includes(Number(s.tai)) ? Number(s.tai) : 100;
   const rounds = [1, 2, 3, 4].includes(Number(s.rounds)) ? Number(s.rounds) : 1;
   return { base, tai, rounds, ligu: !!s.ligu };
 }
@@ -357,13 +448,13 @@ function startGame(room) {
   room.signals = []; room.voice = {};
   room.game = {
     dealer: 0, dealerStreak: 0, windRound: 0, handNumber: 1,
-    scores: [0, 0, 0, 0],
+    scores: [0, 0, 0, 0], endSummaryViewed: [false,false,false,false],
     wall: [], hands: [[], [], [], []], melds: [[], [], [], []],
     discards: [[], [], [], []], flowers: [[], [], [], []],
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, _botMijiDeclined: [false,false,false,false],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -422,6 +513,8 @@ function startHand(room) {
   g._botMijiDeclined = [false,false,false,false]; // 電腦每局只決定一次是否咪機
   g.ownDiscardCounts = [0,0,0,0]; // 各家自己的打牌次數（咪機8張窗口；被吃碰走的棄牌也算）
   g.mijiEvent = null; // 本局咪機宣告事件（mijiSeq 跨局遞增不重置）
+  g.openKongNoSelfWinSeat = null; // 明槓前已聽牌者，本次補摸不能自摸
+  g.endSummaryViewed = [false,false,false,false]; // 最後一局先看胡牌結算，按下一步才看總結（各家獨立、伺服器同步）
   // 發牌 16 張（含補花）
   for (let i = 0; i < 16; i++)
     for (let s = 0; s < 4; s++) drawTile(room, s, 'deal');
@@ -442,6 +535,7 @@ function startHand(room) {
 
 function nextDraw(room) {
   const g = room.game;
+  g.openKongNoSelfWinSeat = null;
   g.current = (g.current + 1) % 4;
   if (g.wall.length <= 16) { // 留 16 張流局（常見規則）
     endHandDraw(room);
@@ -460,7 +554,7 @@ function maybeAutoMiji(room) {
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
   const seat = g.current;
   if (!(g.miji && g.miji[seat]) || room.players[seat].bot) return;
-  if (isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu)) return; // 等玩家按自摸
+  if (canSelfWin(room, seat)) return; // 等玩家按自摸
   const tile = g.drawnTile;
   setTimeout(() => {
     if (room.phase === 'playing' && room.game === g && g.turnPhase === 'discard' && g.current === seat)
@@ -501,6 +595,7 @@ function doDiscard(room, seat, tile) {
   if (idx === -1) return false;
   if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(tile)) return false; // 食替
   g.forbidden = null;
+  if (g.openKongNoSelfWinSeat === seat) g.openKongNoSelfWinSeat = null; // 已打牌，限制結束
   g.hands[seat].splice(idx, 1);
   sortHand(g.hands[seat]);
   g.drawnTile = null;
@@ -638,13 +733,18 @@ function resolveClaims(room) {
     removeTiles(g.hands[seat], tile, 2);
     g.melds[seat].push({ type: 'pong', tiles: [tile, tile, tile], from });
     log(room, room.players[seat].name + ' 碰 ' + TILE_NAMES[tile]);
+    g.openKongNoSelfWinSeat = null;
     g.current = seat; g.drawnTile = null; g.turnPhase = 'discard'; g.forbidden = null;
     maybeBotAct(room);
   } else if (resp.type === 'kong') {
+    // 明槓前先判定是否已聽牌（手牌未動、副露未加時）；已聽牌者
+    // 本次補摸不能自摸（不公開 log，避免洩漏聽牌），必須打牌。
+    const wasTenpai = isTenpaiHand(room, seat);
     removeTiles(g.hands[seat], tile, 3);
     g.melds[seat].push({ type: 'kong', tiles: [tile, tile, tile, tile], from });
-    log(room, room.players[seat].name + ' 槓 ' + TILE_NAMES[tile]);
+    log(room, room.players[seat].name + ' 明槓 ' + TILE_NAMES[tile]);
     g.current = seat;
+    g.openKongNoSelfWinSeat = wasTenpai ? seat : null;
     g.drawnTile = drawTile(room, seat, 'kong');
     g.turnPhase = 'discard';
     maybeBotAct(room);
@@ -654,6 +754,7 @@ function resolveClaims(room) {
     const tiles = combo.concat(tile).sort((a, b) => a - b);
     g.melds[seat].push({ type: 'chow', tiles, from, claimed: tile }); // claimed=被吃的那張，顯示放中間
     log(room, room.players[seat].name + ' 吃 ' + TILE_NAMES[tile]);
+    g.openKongNoSelfWinSeat = null;
     g.current = seat; g.drawnTile = null; g.turnPhase = 'discard';
     g.forbidden = { seat, tiles: chowForbidden(tile, combo) }; // 食替
     maybeBotAct(room);
@@ -676,7 +777,8 @@ function settleWin(room, winners, notice = null) {
     const winningTile = w.tile ?? (w.selfDraw && g.current === w.seat ? g.drawnTile : null);
     if (!w.selfDraw) g.hands[w.seat].push(w.tile);
     const winType = isWinning(g.hands[w.seat], g.melds[w.seat].length, room.settings.ligu);
-    const t = calcTai(room, w.seat, winType, w.selfDraw, w.ctx || {});
+    const t = calcTai(room, w.seat, winType, w.selfDraw,
+      { ...(w.ctx || {}), tile: (w.ctx && w.ctx.tile) ?? winningTile });
     let amount = base + tai * t.total;
     const payments = [];
     if (w.selfDraw) {
@@ -727,6 +829,7 @@ function finishHand(room, dealerStays) {
   const nextWind = g.windRound + (willRotate && g.dealer === 3 ? 1 : 0);
   if (nextWind >= room.settings.rounds) {
     room.phase = 'gameEnd';
+    g.endSummaryViewed = [false,false,false,false]; // 兩階段：先胡牌/流局結算，再看總結金額
   } else {
     room.phase = 'handEnd';
   }
@@ -800,7 +903,7 @@ function botActNow(room, seat) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat) return;
   try {
-    if (isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu)) {
+    if (canSelfWin(room, seat)) { // 明槓前已聽牌被擋時不自摸，往下打牌
       settleWin(room, [{ seat, selfDraw: true, ctx: selfDrawContext(room, seat) }]);
       return;
     }
@@ -912,6 +1015,7 @@ function executeAddedKong(room, seat, tile) {
   const m = g.melds[seat].find(m => m.type === 'pong' && m.tiles[0] === tile);
   if (m) { m.type = 'addedKong'; m.tiles.push(tile); }
   log(room, room.players[seat].name + ' 補槓 ' + TILE_NAMES[tile]);
+  g.openKongNoSelfWinSeat = null; // 自己摸到補槓可槓上自摸，即使已聽牌
   g.current = seat;
   g.drawnTile = drawTile(room, seat, 'kong');
   g.turnPhase = 'discard';
@@ -923,6 +1027,7 @@ function doSelfKong(room, seat, opt) {
     removeTiles(g.hands[seat], opt.tile, 4);
     g.melds[seat].push({ type: 'ankan', tiles: [opt.tile, opt.tile, opt.tile, opt.tile], from: seat });
     log(room, room.players[seat].name + ' 暗槓');
+    g.openKongNoSelfWinSeat = null; // 暗槓可槓上自摸，即使已聽牌
     g.drawnTile = drawTile(room, seat, 'kong');
     g.turnPhase = 'discard';
     maybeBotAct(room);
@@ -1026,7 +1131,9 @@ function playerView(room, seat) {
       drawnTile: (seat === g.current && g.turnPhase === 'discard') ? g.drawnTile : null,
       lastDiscard: g.lastDiscard,
       result: g.result,
-      myClaims: null, canSelfWin: false, selfKongs: [],
+      myEndStage: room.phase === 'gameEnd' && seat >= 0 && g.endSummaryViewed && g.endSummaryViewed[seat] ? 'summary' : 'settlement',
+      endSummaryViewed: g.endSummaryViewed ? g.endSummaryViewed.slice() : [false,false,false,false],
+      myClaims: null, canSelfWin: false, mySelfWinBlocked: false, selfKongs: [],
       myWaits: seat >= 0 ? tenpaiWaits(room, seat) : [], // 只算自己，不外洩他人
       myDiscardHints: seat >= 0 ? discardTenpaiHints(room, seat) : [], // 只算自己回合
       claimKongRob: !!(g.lastDiscard && g.lastDiscard.kongRob),
@@ -1044,7 +1151,9 @@ function playerView(room, seat) {
         view.game.myClaims = { acts: g.claims[seat].acts, combos: g.claims[seat].combos, tile: g.lastDiscard.tile };
     }
     if (seat >= 0 && seat === g.current && g.turnPhase === 'discard' && room.phase === 'playing') {
-      view.game.canSelfWin = !!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu);
+      view.game.canSelfWin = canSelfWin(room, seat);
+      view.game.mySelfWinBlocked = selfWinBlocked(room, seat) &&
+        !!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu);
       view.game.selfKongs = selfKongOptions(room, seat);
     }
   }
@@ -1091,6 +1200,12 @@ function handleAction(room, seat, body) {
     return { ok: true };
   }
   if (!g) return { error: '牌局尚未開始' };
+  if (type === 'viewSummary') {
+    if (room.phase !== 'gameEnd') return { error: '牌局尚未結束' };
+    if (!g.endSummaryViewed) g.endSummaryViewed = [false,false,false,false];
+    g.endSummaryViewed[seat] = true; // 各家自己按下一步；重連仍停在總結畫面
+    return { ok: true };
+  }
   if (type === 'nextHand') {
     if (seat !== room.hostSeat) return { error: '只有桌主可以開始下一局' };
     if (room.phase !== 'handEnd') return { error: '目前不能開始下一局' };
@@ -1115,7 +1230,10 @@ function handleAction(room, seat, body) {
   if (type === 'selfWin') {
     if (room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat)
       return { error: '還沒輪到你' };
-    if (!isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu))
+    if (selfWinBlocked(room, seat) &&
+        isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu))
+      return { error: '明槓前已聽牌，本次補摸不能自摸，請打牌' };
+    if (!canSelfWin(room, seat))
       return { error: '尚未聽牌胡牌' };
     settleWin(room, [{ seat, selfDraw: true, ctx: selfDrawContext(room, seat) }]);
     return { ok: true };
@@ -1151,6 +1269,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(indexHtml());
+      return;
+    }
+    if (req.method === 'GET' && ['/manifest.json','/icon.svg','/icon-192.png','/icon-512.png'].includes(url.pathname)) {
+      const types = { '.json':'application/manifest+json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png' };
+      const file = path.join(__dirname, 'public', url.pathname.slice(1));
+      try {
+        const data = fs.readFileSync(file);
+        res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+          'Cache-Control': 'public, max-age=86400' });
+        res.end(data);
+      } catch { res.writeHead(404); res.end('not found'); }
       return;
     }
     if (req.method === 'GET' && url.pathname === '/healthz') {
@@ -1194,6 +1323,8 @@ const server = http.createServer(async (req, res) => {
       const seat = seatOf(room, body.token);
       if (seat !== room.hostSeat) return sendJson(res, { error: '只有桌主可以開始' }, 403);
       if (body.settings) room.settings = sanitizeSettings(body.settings);
+      if (room.phase === 'gameEnd' && !(room.game && room.game.endSummaryViewed && room.game.endSummaryViewed[seat]))
+        return sendJson(res, { error: '請先按下一步查看總結，再開新局' }, 400);
       if (room.phase === 'lobby' || room.phase === 'gameEnd') {
         room.log = [];
         startGame(room);
@@ -1244,4 +1375,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji, settleWin, botMijiDecision, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY };
+module.exports = { server, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, canClaimKong, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY };
