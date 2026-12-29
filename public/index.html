@@ -918,7 +918,7 @@ function renderActions(){
   let h='';
   if(view.phase==='playing' && g.myClaims){
     const c=g.myClaims;
-    h+=`<span class="claim-label">有人打</span>`+tileEl(c.tile,'claim-tile');
+    h+=`<span class="claim-label">${g.claimKongRob?'有人補槓，可搶槓':'有人打'}</span>`+tileEl(c.tile,'claim-tile');
     if(c.acts.includes('win')) h+=`<button class="win" onclick="claim('win')">胡</button>`;
     if(c.acts.includes('kong')) h+=`<button onclick="claim('kong')">槓</button>`;
     if(c.acts.includes('pong')) h+=`<button onclick="claim('pong')">碰</button>`;
@@ -975,6 +975,7 @@ function renderResult(){
   if(!r || r.type==='draw'){
     h+='<div class="result-line" style="text-align:center">流局，莊家連莊</div>';
   } else {
+    if(r.notice) h+=`<div class="result-line" style="text-align:center;color:#ffcf3f;font-weight:bold">${escapeHtml(r.notice)}</div>`;
     for(const w of r.winners){
       h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
         w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
