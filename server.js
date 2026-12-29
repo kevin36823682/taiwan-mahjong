@@ -462,11 +462,12 @@ function seatOf(room, token) {
   return room.players.findIndex(p => p && p.token === token);
 }
 /* 斷線顯示：真人靠前端每 700ms 輪詢 /api/state（及 action/signal）更新
-   lastSeen；超過 8 秒沒消息視為斷線。手機滑掉/切背景時前端另以
-   sendBeacon /api/presence 立即標記 explicitOffline，不必等 8 秒；
+   lastSeen；超過 3 秒沒消息視為斷線（他家 700ms 輪詢約 1 秒內看到）。
+   手機滑掉/切背景時前端另以 sendBeacon /api/presence 立即標記
+   explicitOffline，不必等 3 秒；
    下一次輪詢/action（回到前景）即清除。倒數計時不因斷線暫停，
    吃碰逾時自動過、出牌逾時自動打牌照常進行。 */
-const OFFLINE_AFTER_MS = 8000;
+const OFFLINE_AFTER_MS = 3000;
 function touchPlayer(room, seat, now = Date.now()) {
   const p = room && room.players[seat];
   if (p && !p.bot) { p.lastSeen = now; p.explicitOffline = false; }
@@ -1601,7 +1602,7 @@ const server = http.createServer(async (req, res) => {
       const room = rooms.get(String(url.searchParams.get('code') || '').toUpperCase());
       if (!room) return sendJson(res, { error: '找不到房間' }, 404);
       const seat = seatOf(room, url.searchParams.get('token') || '');
-      touchPlayer(room, seat); // 輪詢即心跳；斷線者停止輪詢，8 秒後顯示斷線
+      touchPlayer(room, seat); // 輪詢即心跳；斷線者停止輪詢，3 秒後顯示斷線
       return sendJson(res, { view: playerView(room, seat) });
     }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
