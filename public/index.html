@@ -1707,7 +1707,16 @@ function renderLobby(){
     <div class="hint">把代碼給朋友，朋友開同一個網址輸入代碼加入</div>
     <div class="result-line">${seats}</div>
     <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}｜吃碰 ${view.settings.claimSeconds?view.settings.claimSeconds+' 秒':'不限'}｜出牌 ${view.settings.discardSeconds?view.settings.discardSeconds+' 秒':'不限'}</div>
-    ${isHost?'<button id="startBtn">開始遊戲（抓位，空位補電腦）</button>':'<div class="hint">等待桌主開始…</div>'}`;
+    ${isHost?'<button id="startBtn">開始遊戲（抓位，空位補電腦）</button><button id="cancelRoomBtn" style="background:#d92b2b;color:#fff">取消開桌（解散房間）</button>':'<div class="hint">等待桌主開始…</div><button id="leaveRoomBtn" style="background:#d92b2b;color:#fff">離開房間</button>'}`;
+  const exitLobby=async(type,msg)=>{
+    if(!confirm(msg)) return;
+    await leaveVoice();
+    try{ await api('/api/action',{code,token,type}); }catch(e){ alert(e.message); return; }
+    localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
+    location.reload();
+  };
+  if(isHost) $('cancelRoomBtn').onclick=()=>exitLobby('cancelRoom','確定取消開桌？房間會解散，其他玩家將回到首頁。');
+  else $('leaveRoomBtn').onclick=()=>exitLobby('leaveRoom','確定離開房間？');
   if(isHost) $('startBtn').onclick=async()=>{
     try{
       const data=await api('/api/start',{code,token,settings:settingsFromUI()});
@@ -1945,8 +1954,15 @@ function trackOnline(v){
   }
   prevOnlineByName=now;
 }
+let dissolvedHandled=false;
 function applyView(v){
   if(!v) return;
+  if(v.dissolved || v.phase==='dissolved'){
+    if(dissolvedHandled) return; dissolvedHandled=true;
+    alert('桌主已取消開桌，房間解散');
+    localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
+    location.reload(); return;
+  }
   // 戰績記錄失敗不能擋牌桌渲染（曾因函數未定義讓整桌空白）
   try{ recordHandResult(v); syncSameTable(v); }catch(e){ console.error('戰績記錄失敗',e); }
   try{ trackOnline(v); }catch(e){ console.error('斷線追蹤失敗',e); }
