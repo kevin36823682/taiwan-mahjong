@@ -1057,7 +1057,7 @@ function render(){
     const lastLog=view.log[view.log.length-1]||'';
     if(lastLog.includes(' 碰 ')) speak('碰');
     else if(lastLog.includes(' 吃 ')) speak('吃');
-    else if(lastLog.includes(' 槓 ')||lastLog.includes('暗槓')||lastLog.includes('補槓')) speak('槓');
+    else if(lastLog.includes(' 槓 ')||lastLog.includes('明槓')||lastLog.includes('暗槓')||lastLog.includes('補槓')) speak('槓');
   }
   lastMeldCount=meldTotal;
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
@@ -1107,6 +1107,7 @@ function renderActions(){
     h+=`<button class="pass" onclick="claim('pass')">過</button>`;
   } else if(canDiscard()){
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
+    if(g.mySelfWinBlocked) h+=`<span class="claim-label">明槓前已聽牌，本次補摸不能自摸，請打牌</span>`;
     if(g.canDeclareMiji && !(g.melds[mySeat]||[]).length){ // 有副露非門清，不顯示咪機按鈕
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
       if(selectedTile!==null && hintTiles.includes(selectedTile))
