@@ -762,7 +762,7 @@ const RULES_HTML=`
   </ul>
   <h3>咪機</h3>
   <ul>
-    <li>須<b>門清</b>（無任何吃/碰/槓副露，<b>含暗槓</b>；花牌不影響），且在自己前 8 次摸打內打出後嚴格聽牌，才可宣告咪機。</li>
+    <li>須<b>門清</b>（無任何吃/碰/槓副露，<b>含暗槓</b>；花牌不影響），且<b>桌上任何一家都還沒有吃/碰/槓</b>（有人吃碰了，全桌都不能再喊咪機），並在自己前 8 次摸打內打出後嚴格聽牌，才可宣告咪機。</li>
     <li>宣告後鎖牌自動摸打，不能吃碰槓，只能胡牌；胡牌 +8 台，未胡或流局不罰。宣告時會跳大橫幅，名牌旁整局顯示咪機標記。</li>
   </ul>
   <h3>一炮多響</h3>
@@ -802,7 +802,7 @@ const TAI_HTML=`
     <tr><td>單吊</td><td class="tai-num">1</td><td>獨聽一張補成將</td></tr>
     <tr><td>邊張</td><td class="tai-num">1</td><td>獨聽 12 聽 3，或 89 聽 7</td></tr>
     <tr><td>中洞</td><td class="tai-num">1</td><td>獨聽嵌張，如 13 聽 2；單吊／邊張／中洞最多只計一種，兩頭聽、雙碰不計</td></tr>
-    <tr><td>咪機</td><td class="tai-num">8</td><td>門清、前 8 次摸打內聽牌宣告；未胡不罰</td></tr>
+    <tr><td>咪機</td><td class="tai-num">8</td><td>門清且桌上無人吃碰槓、前 8 次摸打內聽牌宣告；未胡不罰</td></tr>
     <tr><td>哩咕哩咕</td><td class="tai-num">8</td><td>開桌開啟時，八對胡牌</td></tr>
   </table>
   <div class="info-note"><b>不計台：天胡、地胡、河底撈魚。</b>起手／首摸胡照正常算門清、自摸等台；最後一張打出被胡也不另計河底。花只算正花與集滿，風只算門風刻與圈風刻，單張不算台。</div>`;
@@ -1424,7 +1424,7 @@ function renderActions(){
   } else if(canDiscard()){
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
     if(g.mySelfWinBlocked) h+=`<span class="claim-label">明槓前已聽牌，本次補摸不能自摸，請打牌</span>`;
-    if(g.canDeclareMiji && !(g.melds[mySeat]||[]).length){ // 有副露非門清，不顯示咪機按鈕
+    if(g.canDeclareMiji && !g.melds.some(m=>(m||[]).length)){ // 桌上有人吃碰槓，全桌不顯示咪機按鈕
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
       if(selectedTile!==null && hintTiles.includes(selectedTile))
         h+=`<button style="background:#7b2ff7;color:#fff" onclick="declareMiji(${selectedTile})">咪機打${TILE_NAMES[selectedTile]}（胡+8台）</button>`;
