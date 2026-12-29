@@ -271,29 +271,31 @@
   .info-table th { background:#ffffff1c; color:#ffcf3f; text-align:left; }
   .info-table td.tai-num { text-align:center; font-weight:900; color:#ffe27a; white-space:nowrap; }
   .info-note { background:#ffffff14; border:1px solid #ffffff33; border-radius:12px; padding:10px 12px; }
-  /* 本機戰績 */
-  .records-table { width:100%; border-collapse:collapse; margin:6px 0 12px; font-size:14px; }
-  .records-table th,.records-table td { border:1px solid #ffffff33; padding:7px 8px; text-align:center;
-    font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .records-table th { background:#ffffff1c; color:#ffcf3f; }
-  .records-table td.rec-name { text-align:left; font-weight:bold; max-width:9em;
-    overflow:hidden; text-overflow:ellipsis; }
-  .records-table td.pos { color:#7dff9a; font-weight:900; }
-  .records-table td.neg { color:#ff9a9a; font-weight:900; }
-  .records-wrap { overflow-x:auto; }
-  .records-card { border:1px solid #ffffff33; border-radius:14px; padding:10px 12px 2px;
-    margin:10px 0; background:#ffffff0d; }
-  .records-card-head { font-weight:bold; color:#ffe27a; font-size:clamp(15px,2.6vmin,19px);
-    font-variant-numeric:tabular-nums; }
-  .records-list { display:flex; flex-direction:column; gap:8px; margin:10px 0 12px; }
-  .records-row { display:flex; align-items:center; gap:14px; padding:12px 16px; border-radius:12px;
-    background:#ffffff14; border:1px solid #ffffff2a; font-size:clamp(17px,3vmin,22px); }
-  .records-row.own { background:linear-gradient(160deg,#ffcf3f33,#ffffff14);
-    border:2px solid #ffcf3f; box-shadow:0 0 14px #ffcf3f55; }
-  .records-name { flex:1; font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .records-row.own .records-name { color:#ffe27a; }
-  .records-amount { font-weight:900; font-variant-numeric:tabular-nums; }
-  .records-amount.pos { color:#7dff9a; } .records-amount.neg { color:#ff9a9a; }
+  /* 本機戰績：牌局紀錄表格（一列一場，自己在玩家欄） */
+  .info-card.wide { width:min(1180px,98vw); }
+  .records-wrap { overflow-x:auto; overflow-y:auto; max-height:62dvh; border-radius:12px;
+    border:1px solid #ffffff33; margin:10px 0 12px; -webkit-overflow-scrolling:touch; }
+  .records-table { width:100%; min-width:780px; border-collapse:collapse;
+    font-size:clamp(13px,2.4vmin,17px); font-variant-numeric:tabular-nums; }
+  .records-table th { position:sticky; top:0; z-index:1; background:#0b2e1bee; color:#ffe27a;
+    padding:10px 8px; text-align:center; white-space:nowrap; border-bottom:2px solid #ffcf3f88; }
+  .records-table td { padding:9px 8px; text-align:center; vertical-align:middle;
+    border-bottom:1px solid #ffffff26; }
+  .records-table tbody tr:nth-child(even) { background:#ffffff0a; }
+  .records-table td.rec-time { white-space:nowrap; line-height:1.45; }
+  .records-table td.rec-room { font-weight:900; color:#ffe27a; letter-spacing:.06em; white-space:nowrap; }
+  .records-table td.rec-game { white-space:nowrap; line-height:1.45; }
+  .records-table .rec-state { display:inline-block; margin-top:2px; padding:1px 8px; border-radius:99px;
+    background:#ffcf3f; color:#3a2a00; font-size:.78em; font-weight:900; }
+  .records-table .rec-state.done { background:#ffffff2a; color:#fff; }
+  .records-table td.rec-player { min-width:7.5em; }
+  .records-table td.rec-player.own { background:#ffcf3f1f; }
+  .records-table .rec-pname { font-weight:bold; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; max-width:10em; margin:0 auto; }
+  .records-table td.rec-player.own .rec-pname { color:#ffe27a; }
+  .records-table .rec-amount { font-weight:900; }
+  .records-table .rec-amount.pos { color:#ff6b6b; } /* 正金額紅字（同參考圖） */
+  .records-table .rec-amount.neg { color:#51e07a; } /* 負金額綠字 */
   #clearRecordsBtn { background:#c62f2f; color:#fff; }
 
   .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
@@ -857,9 +859,9 @@ const TAI_HTML=`
   <div class="info-note"><b>不計台：天胡、地胡、河底撈魚。</b>起手／首摸胡照正常算門清、自摸等台；最後一張打出被胡也不另計河底。花只算正花與花槓，風只算門風刻與圈風刻，單張不算台。</div>`;
 
 /* ===== 本機戰績（不用登入，存這台裝置的 localStorage）=====
-   每一場牌桌一張自己的戰績卡（日期時間＋桌號/房間代碼＋四家名稱金額，
-   自己排最前），不跨場累計；歷史卡片新到舊排列，最多保存 50 場。
-   進行中的牌局是最新一張卡（標「進行中」），打完後移入歷史。
+   牌局紀錄表格：一列一場（結算時間＋桌號/房間代碼＋麻將底/台＋
+   玩家（自己）/對手1/2/3 名稱與金額，正紅負綠），不跨場累計，
+   最新在最上面，最多保存 50 場；進行中列標「進行中」，打完後移入歷史。
    每局結算伺服器附 result.stats 事件，以場次 gameId 去重，
    同一場重複輪詢/重連只會更新同一張卡，不會重複建卡。
    換裝置/清除瀏覽器資料戰績就沒了，也不會同步到其他裝置。 */
@@ -890,12 +892,13 @@ function loadRecords(){
 function saveRecords(r){
   try{ localStorage.setItem(RECORDS_KEY, JSON.stringify(r)); }catch(e){}
 }
-function recordCardFrom(roomCode, gameId, players, scores, ownSeat){
+function recordCardFrom(roomCode, gameId, players, scores, ownSeat, settings){
   const seat=(typeof ownSeat==='number' && players[ownSeat]) ? ownSeat : 0;
   return {id:gameId||('room:'+(roomCode||'')), roomCode:roomCode||'',
     ownSeat:seat, ownName:(players[seat]&&players[seat].name)||'',
     players:players.map((pl,i)=>({name:(pl&&pl.name)||('玩家'+(i+1)),
       bot:!!(pl&&pl.bot), amount:(scores&&scores[i])||0})),
+    base:(settings&&settings.base)||null, tai:(settings&&settings.tai)||null,
     startedAt:Date.now(), updatedAt:Date.now(), finished:false, recordedHands:0};
 }
 function sameRecordCard(a,b){
@@ -909,6 +912,7 @@ function upsertGameRecord(records, card){
   const i=records.games.findIndex(g=>sameRecordCard(g,card));
   if(i>=0){
     card.startedAt=records.games[i].startedAt||card.startedAt;
+    if(!card.base){ card.base=records.games[i].base||null; card.tai=records.games[i].tai||null; }
     card.recordedHands=Math.max(card.recordedHands||0, records.games[i].recordedHands||0);
     records.games.splice(i,1);
   }
@@ -920,6 +924,7 @@ function setCurrentRecord(records, card){
   const prev=records.current;
   if(prev && sameRecordCard(prev,card)){
     card.startedAt=prev.startedAt||card.startedAt;
+    if(!card.base){ card.base=prev.base||null; card.tai=prev.tai||null; }
     card.recordedHands=Math.max(card.recordedHands||0, prev.recordedHands||0);
     if(JSON.stringify(prev.players)===JSON.stringify(card.players) &&
        prev.ownSeat===card.ownSeat) card.updatedAt=prev.updatedAt||card.updatedAt;
@@ -936,7 +941,7 @@ function applyHandStats(records, roomCode, st, ownSeat){
   const seat=(typeof ownSeat==='number' && st.players[ownSeat]) ? ownSeat
     : (records.current && typeof records.current.ownSeat==='number'
         ? records.current.ownSeat : 0);
-  const card=recordCardFrom(roomCode, st.gameId, st.players, st.scores, seat);
+  const card=recordCardFrom(roomCode, st.gameId, st.players, st.scores, seat, st);
   const key=[roomCode||'', st.id||('hand'+st.handNumber),
     (st.scores||[]).join('/')].join('|');
   const isNew=!records.seen.includes(key);
@@ -976,7 +981,7 @@ function syncSameTable(v){
      !Array.isArray(v.players) || v.players.length!==4 ||
      v.players.some(pl=>!pl)) return;
   const seat=(typeof v.mySeat==='number' && v.players[v.mySeat])?v.mySeat:0;
-  const card=recordCardFrom(v.code, v.game.grabId, v.players, v.game.scores, seat);
+  const card=recordCardFrom(v.code, v.game.grabId, v.players, v.game.scores, seat, v.settings);
   const records=loadRecords();
   if(records.games.some(g=>sameRecordCard(g,card))) return; // 已封存的場次不重建
   setCurrentRecord(records, card);
@@ -985,29 +990,33 @@ function syncSameTable(v){
 function formatRecordsTime(ts){
   const d=new Date(ts||Date.now());
   const pad=n=>String(n).padStart(2,'0');
-  return d.getFullYear()+'/'+pad(d.getMonth()+1)+'/'+pad(d.getDate())+
-    ' '+pad(d.getHours())+':'+pad(d.getMinutes());
+  return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+
+    ' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
 }
 function escHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function recordCardHtml(card, inProgress){
+function recordRowHtml(card, inProgress){
   const ps=card.players;
   const own=(typeof card.ownSeat==='number' && ps[card.ownSeat])?card.ownSeat:0;
-  const rows=[0,1,2,3].map(k=>ps[(own+k)%4])
-    .map((pl,i)=>{
-      const amount=pl.amount||0;
-      const cls=amount>0?'pos':(amount<0?'neg':'');
-      return '<div class="records-row'+(i===0?' own':'')+'">'+
-        '<span class="records-name">'+escHtml(pl.name)+(i===0?'（你）':'')+'</span>'+
-        '<span class="records-amount '+cls+'">'+(amount>0?'+':'')+amount+'</span></div>';
-    }).join('');
+  const cells=[0,1,2,3].map(k=>{
+    const pl=ps[(own+k)%4];
+    const amount=pl.amount||0;
+    const cls=amount>0?'pos':(amount<0?'neg':'');
+    const shown='('+(amount>0?'+':'')+amount+')';
+    return '<td class="rec-player'+(k===0?' own':'')+'">'+
+      '<div class="rec-pname">'+escHtml(pl.name)+(k===0?'（你）':'')+'</div>'+
+      '<div class="rec-amount '+cls+'">'+shown+'</div></td>';
+  }).join('');
   const when=card.finishedAt||card.updatedAt||card.startedAt;
+  const t=formatRecordsTime(when).split(' ');
   const state=inProgress?'進行中':(card.finished?'已結束':'未打完');
-  return '<div class="records-card">'+
-    '<div class="records-card-head">🕒 '+formatRecordsTime(when)+
-    '　桌號/房間代碼 <b>'+escHtml(card.roomCode||'—')+'</b>　'+state+'</div>'+
-    '<div class="records-list">'+rows+'</div></div>';
+  const stake=(card.base&&card.tai)?(card.base+' / '+card.tai):'—';
+  return '<tr>'+
+    '<td class="rec-time">'+t[0]+'<br>'+t[1]+
+      '<br><span class="rec-state'+(inProgress?'':' done')+'">'+state+'</span></td>'+
+    '<td class="rec-room">'+escHtml(card.roomCode||'—')+'</td>'+
+    '<td class="rec-game">麻將<br>'+stake+'</td>'+cells+'</tr>';
 }
 function recordsHtml(){
   const records=loadRecords();
@@ -1015,13 +1024,18 @@ function recordsHtml(){
   if(validRecordCard(records.current)) cards.push({card:records.current, inProgress:true});
   for(const g of records.games) if(validRecordCard(g)) cards.push({card:g, inProgress:false});
   if(!cards.length)
-    return '<div class="info-note">還沒有戰績。開桌打牌後，每一場會自動記錄成一張卡'+
-      '（日期時間、桌號/房間代碼、四家名稱與金額）在這台裝置（不用登入）；'+
+    return '<div class="info-note">還沒有戰績。開桌打牌後，每一場會自動記錄一列'+
+      '（結算時間、桌號/房間代碼、底/台、四家名稱與金額）在這台裝置（不用登入）；'+
       '換裝置或清除瀏覽器資料就會消失。</div>';
-  return '<div class="info-note">每一場牌桌一張戰績卡，不跨場累計；最新在最上面，'+
-    '最多保存 '+RECORDS_MAX_GAMES+' 場。四家金額自己排在最前面；'+
-    '戰績存在這台裝置的瀏覽器（不用登入、不上傳），換裝置或清除瀏覽器資料就會消失。</div>'+
-    cards.map(c=>recordCardHtml(c.card,c.inProgress)).join('')+
+  return '<div class="info-note">牌局紀錄：一列一場，不跨場累計；最新在最上面，'+
+    '最多保存 '+RECORDS_MAX_GAMES+' 場。自己在「玩家」欄，正金額紅字、負金額綠字；'+
+    '戰績存在這台裝置的瀏覽器（不用登入、不上傳）。</div>'+
+    '<div class="records-wrap"><table class="records-table"><thead><tr>'+
+    '<th>結算時間</th><th>桌號/房間代碼</th><th>牌局</th>'+
+    '<th>玩家</th><th>對手1</th><th>對手2</th><th>對手3</th>'+
+    '</tr></thead><tbody>'+
+    cards.map(c=>recordRowHtml(c.card,c.inProgress)).join('')+
+    '</tbody></table></div>'+
     '<button id="clearRecordsBtn">🗑 清除本機戰績</button>';
 }
 function bindClearRecords(){
@@ -1040,6 +1054,7 @@ function openInfo(kind){
   $('infoRulesTab').classList.toggle('active',kind==='rules');
   $('infoTaiTab').classList.toggle('active',kind==='tai');
   $('infoRecordsTab').classList.toggle('active',kind==='records');
+  document.querySelector('.info-card').classList.toggle('wide',kind==='records');
   $('infoOverlay').classList.add('open');
   if(kind==='records') bindClearRecords();
 }
