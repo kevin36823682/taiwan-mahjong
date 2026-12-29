@@ -57,6 +57,13 @@ function rollDice(dealer) {
   const sum = dice.reduce((a, b) => a + b, 0);
   return { dice, opening: openingForSum(dealer, sum) };
 }
+/* 門風/正花由骰子決定：從莊家數總和家，數到的開門家是東，
+   依出牌順序輪轉南、西、北。例：莊家骰 14 點，開門家是下家（東），
+   莊家是北，正花冬/菊、門風北風。圈風仍依 windRound，不受骰子影響。 */
+function seatWindOf(game, seat) {
+  const eastSeat = game.opening ? game.opening.seat : game.dealer;
+  return (seat - eastSeat + 4) % 4; // 0東 1南 2西 3北
+}
 function counts(hand) {
   const c = new Array(34).fill(0);
   for (const t of hand) if (t < 34) c[t]++;
@@ -119,8 +126,8 @@ function calcTai(room, seat, winType, selfDraw) {
   if (selfDraw) add('自摸', 1);
   if (openMelds.length === 0 && selfDraw) add('門清自摸加台', 1);
   if (!selfDraw && melds.length === 5) add('全求人', 2);
-  // 花：正花 1 台；集滿四季/四君子 2 台
-  const seatWind = (seat - g.dealer + 4) % 4;
+  // 花：正花 1 台；集滿四季/四君子 2 台（門風/正花依骰子開門家定東）
+  const seatWind = seatWindOf(g, seat);
   const fl = g.flowers[seat];
   let flowerTai = 0;
   for (const f of fl) {
@@ -253,8 +260,9 @@ function startHand(room) {
   room.phase = 'playing';
   log(room, `${WINDS[g.windRound]}圈第${g.handNumber}局，莊家 ${room.players[g.dealer].name}` +
     (g.dealerStreak ? `（連${g.dealerStreak}）` : ''));
-  log(room, `莊家擲骰 ${g.dice.join('+')}=${g.opening.sum}，開${WINDS[(g.opening.seat - g.dealer + 4) % 4]}家` +
-    `（${room.players[g.opening.seat].name}）牌牆，右邊數 ${g.opening.stack} 墩開門`);
+  log(room, `莊家擲骰 ${g.dice.join('+')}=${g.opening.sum}，開東家` +
+    `（${room.players[g.opening.seat].name}）牌牆，右邊數 ${g.opening.stack} 墩開門；` +
+    `門風：` + room.players.map((p, s) => WINDS[seatWindOf(g, s)] + ' ' + p.name).join('、'));
   maybeBotAct(room);
 }
 
@@ -564,6 +572,7 @@ function playerView(room, seat) {
       dealer: g.dealer, dealerStreak: g.dealerStreak, windRound: g.windRound,
       handNumber: g.handNumber, scores: g.scores, wallCount: g.wall.length,
       dice: g.dice, opening: g.opening,
+      seatWinds: [0, 1, 2, 3].map(s => seatWindOf(g, s)),
       current: g.current, turnPhase: g.turnPhase,
       discards: g.discards, flowers: g.flowers, melds: g.melds,
       handCounts: g.hands.map(h => h.length),
@@ -754,4 +763,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf };
