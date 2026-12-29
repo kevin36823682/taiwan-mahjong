@@ -443,11 +443,11 @@ function validPlayerName(n) {
   // 必須自己建立名字：空白或預設名「玩家」都不能入場
   return name.length > 0 && name !== '玩家' ? name : null;
 }
-const TIMER_SECONDS_OPTIONS = [0, 3, 4, 5, 8, 10, 15, 30]; // 0 = 不限
+const TIMER_SECONDS_OPTIONS = [0, 3, 4, 5, 6, 8, 10, 15, 30]; // 0 = 不限
 function sanitizeTimerSeconds(v) {
-  // 未提供或非法值預設 4 秒；0 明確表示不限
-  if (v === undefined || v === null || v === '') return 4;
-  return TIMER_SECONDS_OPTIONS.includes(Number(v)) ? Number(v) : 4;
+  // 未提供或非法值預設 6 秒；0 明確表示不限
+  if (v === undefined || v === null || v === '') return 6;
+  return TIMER_SECONDS_OPTIONS.includes(Number(v)) ? Number(v) : 6;
 }
 function sanitizeSettings(s) {
   s = s || {};
@@ -626,7 +626,7 @@ function nextDraw(room) {
 }
 /* ---------- 出牌 / 吃碰宣告倒數（伺服器權威） ----------
    開桌可設定 claimSeconds（吃碰槓胡回應）與 discardSeconds（出牌），
-   預設各 4 秒，0 = 不限。真人逾時：宣告視為過、出牌自動打出；
+   預設各 6 秒，0 = 不限。真人逾時：宣告視為過、出牌自動打出；
    電腦維持原本約 1 秒節奏，不受倒數影響。 */
 function timerSeconds(room, kind) {
   const st = room.settings || {};
@@ -833,7 +833,7 @@ function doDiscard(room, seat, tile) {
     for (const s of Object.keys(claims)) {
       if (room.players[s].bot) setTimeout(() => botClaim(room, Number(s)), BOT_DELAY * 0.8);
     }
-    // 吃碰宣告倒數（預設 4 秒，可設定，0=不限）：逾時未回應視為過
+    // 吃碰宣告倒數（預設 6 秒，可設定，0=不限）：逾時未回應視為過
     armClaimsTimer(room, claims);
   }
   return true;
