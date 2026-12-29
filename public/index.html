@@ -4,11 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>台灣16張麻將</title>
+<meta name="theme-color" content="#073d2a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="台灣16張麻將">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#06231a;
     font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif; color:#fff; }
-  #app { height:100dvh; width:100vw; position:relative; overflow:hidden;
+  #app { height:var(--appH,100dvh); width:100vw; position:relative; overflow:hidden;
     background:radial-gradient(ellipse at 50% 42%,#1a8a63 0%,#0e6647 48%,#073d2a 78%,#04241a 100%); }
   .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
     justify-content:center; gap:14px; padding:16px; overflow:auto; z-index:5; }
@@ -26,6 +34,11 @@
   button:disabled { opacity:.45; cursor:not-allowed; }
   button.secondary { background:#ffffff22; color:#fff; border:1px solid #ffffff55; }
   .err { color:#ffb3b3; min-height:20px; text-align:center; }
+  body.pseudo-fs #app { position:fixed; inset:0; height:var(--appH,100dvh); width:100vw; }
+  #iosHint { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    z-index:200; width:min(520px,94vw); background:#10251dee; border:1px solid #f5b301; border-radius:14px;
+    padding:12px 14px; font-size:15px; line-height:1.6; text-align:center; box-shadow:0 8px 30px #000a; display:none; }
+  #iosHint button { margin-top:8px; padding:8px 16px; font-size:15px; }
   .hint { font-size:13px; opacity:.75; text-align:center; line-height:1.5; }
 
   /* ===== 透視牌桌 ===== */
@@ -221,6 +234,30 @@
     bottom:calc(var(--handH) + 2dvh); z-index:25;
     display:none; font-size:20px; padding:13px 24px; border-radius:50px; }
 
+
+  /* 規則 / 台數說明：獨立 modal，首頁與牌局選單都能開，不影響結算視窗 */
+  #infoOverlay { position:absolute; inset:0; z-index:80; display:none; align-items:center;
+    justify-content:center; padding:14px; background:#000000b8; }
+  #infoOverlay.open { display:flex; }
+  .info-card { width:min(860px,97vw); max-height:94dvh; display:flex; flex-direction:column;
+    background:linear-gradient(160deg,#14532df2,#052e16f5); border:2px solid #ffcf3f88;
+    border-radius:18px; box-shadow:0 18px 50px #000c; padding:16px; gap:12px; }
+  .info-head { display:flex; align-items:center; gap:10px; }
+  .info-head h2 { margin:0; flex:1; text-align:center; }
+  .info-tabs { display:flex; gap:8px; justify-content:center; }
+  .info-tabs button { padding:9px 22px; border-radius:99px; font-size:16px; font-weight:bold; }
+  .info-tabs button.active { background:#ffcf3f; color:#3a2a00; }
+  #infoBody { overflow:auto; line-height:1.65; font-size:15px; padding:2px 6px 8px; }
+  #infoBody h3 { color:#ffcf3f; margin:16px 0 6px; }
+  #infoBody h3:first-child { margin-top:2px; }
+  #infoBody ul { margin:4px 0 8px; padding-left:1.35em; }
+  #infoBody li { margin:3px 0; }
+  .info-table { width:100%; border-collapse:collapse; margin:6px 0 12px; }
+  .info-table th,.info-table td { border:1px solid #ffffff33; padding:7px 9px; vertical-align:top; }
+  .info-table th { background:#ffffff1c; color:#ffcf3f; text-align:left; }
+  .info-table td.tai-num { text-align:center; font-weight:900; color:#ffe27a; white-space:nowrap; }
+  .info-note { background:#ffffff14; border:1px solid #ffffff33; border-radius:12px; padding:10px 12px; }
+
   .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
     align-items:center; justify-content:center; padding:14px; }
   .overlay .card { max-height:92dvh; overflow:auto; }
@@ -238,6 +275,14 @@
     height:auto; aspect-ratio:48/69; }
   .result-melds .tile.winning-tile { margin-left:clamp(5px,1.2vw,14px); }
   .result-scores { display:flex; flex-wrap:wrap; gap:4px 22px; justify-content:center; }
+  .summary-list { width:min(560px,100%); margin:4px auto; display:flex; flex-direction:column; gap:8px; }
+  .summary-row { display:flex; align-items:center; gap:14px; padding:10px 16px; border-radius:12px;
+    background:#ffffff14; border:1px solid #ffffff2a; font-size:clamp(16px,3vmin,22px); }
+  .summary-row.champion { background:linear-gradient(160deg,#ffcf3f33,#ffffff14); border-color:#ffcf3f; }
+  .summary-rank { font-weight:900; color:#ffcf3f; min-width:3.2em; text-align:center; }
+  .summary-name { flex:1; font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .summary-amount { font-weight:900; font-variant-numeric:tabular-nums; }
+  .summary-amount.pos { color:#7dff9a; } .summary-amount.neg { color:#ff9a9a; }
   .result-card > button { position:sticky; bottom:0; flex:none; }
   #grabBanner { position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); z-index:60;
     background:#000000cc; border:2px solid #ffcf3f; border-radius:16px; padding:18px 28px;
@@ -295,7 +340,9 @@
         <div><label>底/台</label>
           <select id="stakeSelect">
             <option value="30,10">30 / 10</option>
+            <option value="50,20">50 / 20</option>
             <option value="100,20">100 / 20</option>
+            <option value="200,50">200 / 50</option>
             <option value="300,100" selected>300 / 100</option>
             <option value="500,100">500 / 100</option>
             <option value="1000,200">1000 / 200</option>
@@ -312,6 +359,10 @@
       <div class="row">
         <input id="joinCode" maxlength="6" placeholder="輸入 6 碼房間代碼" style="text-transform:uppercase">
         <button id="joinBtn" class="secondary" style="flex:0 0 110px">加入</button>
+      </div>
+      <div class="row">
+        <button id="homeRulesBtn" class="secondary">📖 規則說明</button>
+        <button id="homeTaiBtn" class="secondary">🧮 台數說明</button>
       </div>
       <div class="err" id="homeErr"></div>
       <div class="hint">開桌後把房間代碼給朋友，朋友開同一個網址輸入代碼即可加入。<br>
@@ -349,7 +400,7 @@
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
   <div id="toolbar" style="display:none">
     <button id="menuBtn" class="secondary" aria-expanded="false" aria-controls="toolbarPanel"
-      title="開啟／收合選單（語音、喊牌、聽牌提示、全畫面、離開牌桌）">☰ 設定</button>
+      title="開啟／收合選單（語音、喊牌、聽牌提示、規則／台數說明、全畫面、離開牌桌）">☰ 設定</button>
     <div id="toolbarPanel" aria-hidden="true">
       <button id="micBtn" class="secondary" title="與同桌真人玩家語音對話（需允許麥克風；少數嚴格網路可能連不上）">🎤 語音對話</button>
       <button id="muteBtn" class="secondary" style="display:none">🔇 靜音</button>
@@ -360,14 +411,36 @@
       </select>
       <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
       <button id="fsBtn" class="secondary">⛶ 全畫面</button>
+      <button id="rulesBtn" class="secondary">📖 規則說明</button>
+      <button id="taiBtn" class="secondary">🧮 台數說明</button>
       <button id="leaveBtn">離開牌桌</button>
     </div>
   </div>
   <div id="actions"></div>
   <button id="discardBtn">出牌</button>
 
+  <!-- 規則 / 台數說明 -->
+  <div id="infoOverlay" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+    <div class="info-card">
+      <div class="info-head">
+        <span style="width:76px"></span><h2 id="infoTitle">規則說明</h2>
+        <button id="infoCloseBtn" class="secondary" style="width:76px">✕ 關閉</button>
+      </div>
+      <div class="info-tabs">
+        <button id="infoRulesTab" class="secondary">📖 規則說明</button>
+        <button id="infoTaiTab" class="secondary">🧮 台數說明</button>
+      </div>
+      <div id="infoBody"></div>
+    </div>
+  </div>
+
   <!-- 等待室 / 結算 -->
   <div class="overlay" id="overlay"><div class="card" id="overlayCard"></div></div>
+</div>
+<div id="iosHint" role="dialog" aria-label="iPhone 全畫面提示">
+  📱 iPhone Safari 不支援網頁全畫面按鈕，已切換最大畫面顯示。<br>
+  想要真正全畫面：點 Safari 下方「分享 ⬆」→「加入主畫面」，之後從主畫面圖示開啟（橫放手機遊玩）。
+  <br><button id="iosHintClose">知道了</button>
 </div>
 <script>
 'use strict';
@@ -577,11 +650,33 @@ $('joinBtn').onclick=async()=>{
     enterRoom(data);
   }catch(e){ $('homeErr').textContent=e.message; }
 };
+/* iOS Safari（iPhone）沒有元素 Fullscreen API：改用偽全畫面（visualViewport 高度）
+   + 加入主畫面 standalone 模式（manifest / apple-mobile-web-app-capable）。 */
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isStandalone=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+function syncAppHeight(){
+  const h=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;
+  document.documentElement.style.setProperty('--appH',h+'px');
+}
+syncAppHeight();
+window.addEventListener('resize',syncAppHeight);
+window.addEventListener('orientationchange',()=>setTimeout(syncAppHeight,300));
+if(window.visualViewport) window.visualViewport.addEventListener('resize',syncAppHeight);
+$('iosHintClose').onclick=()=>{ $('iosHint').style.display='none'; };
 $('fsBtn').onclick=async()=>{
-  try{
-    await document.documentElement.requestFullscreen();
-    if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
-  }catch(e){ alert('此瀏覽器不支援全畫面鎖定，請手動橫放手機'); }
+  if(isStandalone){ alert('已是主畫面全畫面模式，請橫放手機遊玩'); return; }
+  if(document.documentElement.requestFullscreen && !isIOS){
+    try{
+      await document.documentElement.requestFullscreen();
+      if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+      return;
+    }catch(e){ /* 落到偽全畫面 */ }
+  }
+  document.body.classList.toggle('pseudo-fs');
+  syncAppHeight();
+  setTimeout(()=>{ window.scrollTo(0,1); syncAppHeight(); },50);
+  if(isIOS && document.body.classList.contains('pseudo-fs')) $('iosHint').style.display='block';
+  else if(!isIOS) alert('此瀏覽器不支援全畫面鎖定，已切換最大畫面，請手動橫放手機');
 };
 let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
 function syncTenpaiBtn(){ $('tenpaiBtn').textContent=tenpaiHintOn?'👂 聽牌提示開':'👂 聽牌提示關'; }
@@ -608,6 +703,109 @@ $('menuBtn').onclick=()=>{
   menuOpen=!menuOpen;
   localStorage.setItem('mj_menu_open',menuOpen?'open':'closed');
   syncMenu();
+
+/* ===== 規則 / 台數說明（內容須與 server.js 實際判定、README 同步） ===== */
+const RULES_HTML=`
+  <h3>開局與圈數</h3>
+  <ul>
+    <li>台灣 16 張麻將，144 張含 8 張花牌；伺服器洗牌發牌，每人只看得到自己的手牌。</li>
+    <li>開局抓位決定東、南、西、北座位，東家為莊；座位整場固定。底/台與圈數（1–4 圈）由桌主開桌時設定。</li>
+    <li>莊家胡牌或流局連莊，連莊無上限；牌牆剩 16 張流局。打完設定圈數後，先看最後一局結算，按「下一步：查看總結」才看累計金額與排名。</li>
+  </ul>
+  <h3>骰子開門、門風與正花</h3>
+  <ul>
+    <li>每局莊家擲三顆骰子。從莊家起依出牌順序數總和家（莊家算第 1 家），數到的那家開他面前的牌牆，再從該家牌牆右邊數總和墩開門。</li>
+    <li>開門家同時是東，依出牌順序輪轉南、西、北，決定四家門風與正花；不是見花見字。</li>
+  </ul>
+  <table class="info-table"><tr><th>骰子總和</th><th>莊家門風</th><th>莊家正花</th><th>開門牆</th></tr>
+    <tr><td>5 / 9 / 13 / 17</td><td>東</td><td>春 / 梅</td><td>莊家</td></tr>
+    <tr><td>4 / 8 / 12 / 16</td><td>南</td><td>夏 / 蘭</td><td>上家</td></tr>
+    <tr><td>3 / 7 / 11 / 15</td><td>西</td><td>秋 / 竹</td><td>對家</td></tr>
+    <tr><td>6 / 10 / 14 / 18</td><td>北</td><td>冬 / 菊</td><td>下家</td></tr></table>
+  <div class="info-note">例：莊家骰 14 點，下家是東、莊家是北；莊家正花是冬/菊，北風刻才算門風台。圈風仍依目前圈數。</div>
+  <h3>吃、碰、槓、胡</h3>
+  <ul>
+    <li><b>吃牌</b>：只能吃上家打出的牌；副露中被吃的那張放在中間並以金框標示。</li>
+    <li><b>碰牌</b>：可碰任何一家打出的牌。</li>
+    <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
+    <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶。</li>
+    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。宣告 30 秒未回應視為過。</li>
+  </ul>
+  <h3>食替</h3>
+  <ul>
+    <li>吃牌後不能立即打出被吃的那張；用兩張小牌吃尾張時，也不能打另一端。</li>
+    <li>例：5、6 條吃 7 條，禁打 4、7 條；4、5 條吃 3 條，禁打 3、6 條；吃中張只禁被吃張。禁打牌會變灰，電腦也遵守。</li>
+  </ul>
+  <h3>明槓與槓上自摸</h3>
+  <ul>
+    <li><b>明槓前若已聽牌</b>，明槓別人的牌後補摸的那張即使成胡也不能自摸，必須打牌；打出後限制解除。</li>
+    <li>明槓前未聽牌，補摸可槓上開花。<b>自己摸到補槓、暗槓不受此限</b>，即使已聽牌也可槓上自摸。</li>
+  </ul>
+  <h3>咪機</h3>
+  <ul>
+    <li>須<b>門清</b>（無任何吃/碰/槓副露，<b>含暗槓</b>；花牌不影響），且在自己前 8 次摸打內打出後嚴格聽牌，才可宣告咪機。</li>
+    <li>宣告後鎖牌自動摸打，不能吃碰槓，只能胡牌；胡牌 +8 台，未胡或流局不罰。宣告時會跳大橫幅，名牌旁整局顯示咪機標記。</li>
+  </ul>
+  <h3>一炮多響</h3>
+  <ul>
+    <li>單響：正常胡，放槍者付該家。</li>
+    <li><b>一炮雙響只有攔胡</b>：離放槍者最近的一家胡，放槍者只付該家。</li>
+    <li><b>一炮三響付三家</b>：三家全胡，放槍者逐家付底＋台。</li>
+    <li>莊家在胡家之中或流局時連莊。</li>
+  </ul>
+  <h3>其他</h3>
+  <ul>
+    <li>聽牌提示可在「☰ 設定」開關，顯示聽哪幾張、打哪張會聽與估計剩餘張數；只計算自己手牌。</li>
+    <li>洗牌、抓位與骰子使用加密亂數；電腦只用自己的手牌判斷。</li>
+  </ul>`;
+const TAI_HTML=`
+  <div class="info-note">基本金額：<b>底 ＋ 台 × 台數</b>。自摸三家各付；放槍由放槍者付；一炮雙響攔胡付一家、一炮三響付三家。</div>
+  <table class="info-table"><tr><th>台型</th><th>台數</th><th>說明</th></tr>
+    <tr><td>莊家</td><td class="tai-num">1</td><td>莊家參與胡牌／付款時加計</td></tr>
+    <tr><td>連莊</td><td class="tai-num">連 n 拉 n<br>= 2n+1</td><td>連莊無上限</td></tr>
+    <tr><td>門清</td><td class="tai-num">1</td><td>無吃、碰、明槓；暗槓不破門清</td></tr>
+    <tr><td>自摸</td><td class="tai-num">1</td><td></td></tr>
+    <tr><td>門清自摸加台</td><td class="tai-num">再加 1</td><td>與門清、自摸合計 3 台起</td></tr>
+    <tr><td>全求人</td><td class="tai-num">2</td><td>五組副露、胡別人打的牌</td></tr>
+    <tr><td>正花</td><td class="tai-num">每張 1</td><td>花與自己門風同位：東春/梅、南夏/蘭、西秋/竹、北冬/菊</td></tr>
+    <tr><td>花集滿</td><td class="tai-num">再加 2</td><td>集滿春夏秋冬，或梅蘭竹菊</td></tr>
+    <tr><td>三元刻</td><td class="tai-num">各 1</td><td>紅中、發財、白板刻子</td></tr>
+    <tr><td>門風刻</td><td class="tai-num">1</td><td>門風由每局骰子決定</td></tr>
+    <tr><td>圈風刻</td><td class="tai-num">1</td><td>圈風依目前圈數</td></tr>
+    <tr><td>碰碰胡</td><td class="tai-num">4</td><td></td></tr>
+    <tr><td>混一色</td><td class="tai-num">4</td><td>一門數牌加字牌</td></tr>
+    <tr><td>清一色</td><td class="tai-num">8</td><td>只有一門數牌、無字牌</td></tr>
+    <tr><td>字一色</td><td class="tai-num">16</td><td>全部字牌</td></tr>
+    <tr><td>海底撈月</td><td class="tai-num">1</td><td>摸最後一張自摸，另計自摸</td></tr>
+    <tr><td>槓上開花</td><td class="tai-num">1</td><td>槓牌或補花補進來的牌自摸；已聽牌明槓別人的牌，補摸不能自摸</td></tr>
+    <tr><td>搶槓</td><td class="tai-num">1</td><td>搶胡他家補槓的牌；暗槓不可搶</td></tr>
+    <tr><td>平胡</td><td class="tai-num">2</td><td><b>門清也有、非門清也有</b>（吃牌副露可以，碰/槓副露不行）；胡別人打的牌、自摸不算，五組全順子、將為數牌、無字牌、無花牌、非獨聽</td></tr>
+    <tr><td>單吊</td><td class="tai-num">1</td><td>獨聽一張補成將</td></tr>
+    <tr><td>邊張</td><td class="tai-num">1</td><td>獨聽 12 聽 3，或 89 聽 7</td></tr>
+    <tr><td>中洞</td><td class="tai-num">1</td><td>獨聽嵌張，如 13 聽 2；單吊／邊張／中洞最多只計一種，兩頭聽、雙碰不計</td></tr>
+    <tr><td>咪機</td><td class="tai-num">8</td><td>門清、前 8 次摸打內聽牌宣告；未胡不罰</td></tr>
+    <tr><td>哩咕哩咕</td><td class="tai-num">8</td><td>開桌開啟時，八對胡牌</td></tr>
+  </table>
+  <div class="info-note"><b>不計台：天胡、地胡、河底撈魚。</b>起手／首摸胡照正常算門清、自摸等台；最後一張打出被胡也不另計河底。花只算正花與集滿，風只算門風刻與圈風刻，單張不算台。</div>`;
+function openInfo(kind){
+  $('infoTitle').textContent=kind==='tai'?'台數說明':'規則說明';
+  $('infoBody').innerHTML=kind==='tai'?TAI_HTML:RULES_HTML;
+  $('infoBody').scrollTop=0;
+  $('infoRulesTab').classList.toggle('active',kind!=='tai');
+  $('infoTaiTab').classList.toggle('active',kind==='tai');
+  $('infoOverlay').classList.add('open');
+}
+function closeInfo(){ $('infoOverlay').classList.remove('open'); }
+$('rulesBtn').onclick=()=>openInfo('rules');
+$('taiBtn').onclick=()=>openInfo('tai');
+$('homeRulesBtn').onclick=()=>openInfo('rules');
+$('homeTaiBtn').onclick=()=>openInfo('tai');
+$('infoRulesTab').onclick=()=>openInfo('rules');
+$('infoTaiTab').onclick=()=>openInfo('tai');
+$('infoCloseBtn').onclick=closeInfo;
+$('infoOverlay').onclick=e=>{ if(e.target===$('infoOverlay')) closeInfo(); };
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeInfo(); });
+
 };
 syncMenu();
 
@@ -1169,33 +1367,56 @@ function resultHandHTML(w){
 }
 function renderResult(){
   const g=view.game, r=g.result;
-  let h='<h2 style="margin:0;text-align:center">'+(view.phase==='gameEnd'?'牌局結束':'本局結算')+'</h2>';
-  if(!r || r.type==='draw'){
-    h+='<div class="result-line" style="text-align:center">流局，莊家連莊</div>';
-  } else {
-    if(r.notice) h+=`<div class="result-line" style="text-align:center;color:#ffcf3f;font-weight:bold">${escapeHtml(r.notice)}</div>`;
-    for(const w of r.winners){
-      h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
-        w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
-        w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>'+
-        '<div class="melds result-melds" style="--rt-count:'+(w.hand.length+w.melds.reduce((a,m)=>a+m.tiles.length,0))+'">'+
-        w.melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
-        '<div class="meld">'+resultHandHTML(w)+'</div></div>';
-    }
-  }
-  h+='<div class="result-line result-scores">'+view.players.map((p,i)=>`<span>${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}</span>`).join('')+'</div>';
-  if(view.phase==='handEnd'){
-    h+= mySeat===view.hostSeat
-      ? '<button id="nextBtn">下一局</button>'
-      : '<div class="hint">等待桌主開始下一局…</div>';
-  } else {
+  const isGameEnd=view.phase==='gameEnd';
+  const showSummary=isGameEnd && g.myEndStage==='summary';
+  let h='';
+  if(showSummary){
+    // 第二階段：總結金額 + 排名（同分同名次），桌主在此才能再開一局
+    h='<h2 style="margin:0;text-align:center">牌局總結</h2>'+
+      '<div class="hint" style="text-align:center">最終累計金額</div><div class="summary-list">';
+    const ranked=view.players.map((p,i)=>({name:p.name,score:g.scores[i],seat:i}))
+      .sort((a,b)=>b.score-a.score || a.seat-b.seat);
+    let rank=0, prev=null;
+    ranked.forEach((x,idx)=>{
+      if(x.score!==prev){ rank=idx+1; prev=x.score; }
+      h+=`<div class="summary-row${rank===1?' champion':''}">`+
+        `<span class="summary-rank">${rank===1?'👑 ':''}第${rank}名</span>`+
+        `<span class="summary-name">${escapeHtml(x.name)}${x.seat===mySeat?'（你）':''}</span>`+
+        `<span class="summary-amount ${x.score>0?'pos':x.score<0?'neg':''}">${x.score>0?'+':''}${x.score}</span></div>`;
+    });
+    h+='</div>';
     h+= mySeat===view.hostSeat
       ? '<button id="againBtn">再開一局（重新抓位）</button>'
       : '<div class="hint">等待桌主決定是否再開…</div>';
+  } else {
+    // 第一階段：本局/最後一局胡牌（或流局）結算；最後一局不先顯示累計金額
+    h='<h2 style="margin:0;text-align:center">'+(isGameEnd?'最後一局結算':'本局結算')+'</h2>';
+    if(!r || r.type==='draw'){
+      h+='<div class="result-line" style="text-align:center">流局'+(isGameEnd?'，牌局結束':'，莊家連莊')+'</div>';
+    } else {
+      if(r.notice) h+=`<div class="result-line" style="text-align:center;color:#ffcf3f;font-weight:bold">${escapeHtml(r.notice)}</div>`;
+      for(const w of r.winners){
+        h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
+          w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
+          w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>'+
+          '<div class="melds result-melds" style="--rt-count:'+(w.hand.length+w.melds.reduce((a,m)=>a+m.tiles.length,0))+'">'+
+          w.melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
+          '<div class="meld">'+resultHandHTML(w)+'</div></div>';
+      }
+    }
+    if(isGameEnd){
+      h+='<button id="summaryBtn">下一步：查看總結</button>';
+    } else {
+      h+='<div class="result-line result-scores">'+view.players.map((p,i)=>`<span>${escapeHtml(p.name)}：${g.scores[i]>0?'+':''}${g.scores[i]}</span>`).join('')+'</div>';
+      h+= mySeat===view.hostSeat
+        ? '<button id="nextBtn">下一局</button>'
+        : '<div class="hint">等待桌主開始下一局…</div>';
+    }
   }
   $('overlayCard').className='card result-card';
   $('overlayCard').innerHTML=h;
   const nb=$('nextBtn'); if(nb) nb.onclick=()=>act({type:'nextHand'});
+  const sb=$('summaryBtn'); if(sb) sb.onclick=()=>act({type:'viewSummary'});
   const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
     try{ const d=await api('/api/start',{code,token,settings:settingsFromUI()}); lastHash=''; applyView(d.view); }
     catch(e){ alert(e.message); }
