@@ -721,6 +721,7 @@ $('menuBtn').onclick=()=>{
   menuOpen=!menuOpen;
   localStorage.setItem('mj_menu_open',menuOpen?'open':'closed');
   syncMenu();
+};
 
 /* ===== 規則 / 台數說明（內容須與 server.js 實際判定、README 同步） ===== */
 const RULES_HTML=`
@@ -924,8 +925,6 @@ $('infoRecordsTab').onclick=()=>openInfo('records');
 $('infoCloseBtn').onclick=closeInfo;
 $('infoOverlay').onclick=e=>{ if(e.target===$('infoOverlay')) closeInfo(); };
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeInfo(); });
-
-};
 syncMenu();
 
 /* ===== 玩家語音對話（WebRTC 點對點，伺服器只轉送 signaling） =====
@@ -1674,7 +1673,8 @@ function renderResult(){
 
 function applyView(v){
   if(!v) return;
-  recordHandResult(v); // 本機戰績：每局結算記一次（去重），重連/重複輪詢不重複
+  // 戰績記錄失敗不能擋牌桌渲染（曾因函數未定義讓整桌空白）
+  try{ recordHandResult(v); }catch(e){ console.error('戰績記錄失敗',e); }
   view=v; mySeat=v.mySeat;
   if(voiceJoined && voiceSeat!==-1 && voiceSeat!==mySeat){
     // 抓位重排座位：關掉舊連線，用新座位重新加入語音（麥克風不用重開）
@@ -1687,7 +1687,30 @@ function applyView(v){
   const hash=JSON.stringify(v);
   if(hash===lastHash) return;
   lastHash=hash;
-  render();
+  // 渲染出錯時顯示錯誤並讓下一次輪詢重試，不要整桌空白卡死
+  try{ render(); hideRenderError(); }
+  catch(e){
+    console.error('渲染失敗',e);
+    lastHash='';
+    showRenderError(e);
+  }
+}
+function showRenderError(e){
+  let b=$('renderError');
+  if(!b){
+    b=document.createElement('div');
+    b.id='renderError';
+    b.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:999;'+
+      'background:#8b1a1a;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;'+
+      'max-width:92vw;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.4)';
+    document.body.appendChild(b);
+  }
+  b.textContent='畫面顯示出錯，正在自動重試…（'+(e&&e.message?e.message:e)+'）若持續出現請重新整理';
+  b.style.display='block';
+}
+function hideRenderError(){
+  const b=$('renderError');
+  if(b) b.style.display='none';
 }
 async function poll(){
   if(!code||!token) return;
