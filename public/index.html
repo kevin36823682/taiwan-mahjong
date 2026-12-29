@@ -257,6 +257,17 @@
   .info-table th { background:#ffffff1c; color:#ffcf3f; text-align:left; }
   .info-table td.tai-num { text-align:center; font-weight:900; color:#ffe27a; white-space:nowrap; }
   .info-note { background:#ffffff14; border:1px solid #ffffff33; border-radius:12px; padding:10px 12px; }
+  /* 本機戰績 */
+  .records-table { width:100%; border-collapse:collapse; margin:6px 0 12px; font-size:14px; }
+  .records-table th,.records-table td { border:1px solid #ffffff33; padding:7px 8px; text-align:center;
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .records-table th { background:#ffffff1c; color:#ffcf3f; }
+  .records-table td.rec-name { text-align:left; font-weight:bold; max-width:9em;
+    overflow:hidden; text-overflow:ellipsis; }
+  .records-table td.pos { color:#7dff9a; font-weight:900; }
+  .records-table td.neg { color:#ff9a9a; font-weight:900; }
+  .records-wrap { overflow-x:auto; }
+  #clearRecordsBtn { background:#c62f2f; color:#fff; }
 
   .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
     align-items:center; justify-content:center; padding:14px; }
@@ -284,6 +295,10 @@
   .summary-amount { font-weight:900; font-variant-numeric:tabular-nums; }
   .summary-amount.pos { color:#7dff9a; } .summary-amount.neg { color:#ff9a9a; }
   .result-card > button { position:sticky; bottom:0; flex:none; }
+  .summary-shot { text-align:center; margin:6px auto 2px; }
+  .summary-shot img { max-width:min(320px,72vw); max-height:38dvh; border-radius:14px;
+    border:2px solid #ffcf3f88; box-shadow:0 8px 28px #000a; }
+  .summary-shot .hint { margin-top:4px; }
   #grabBanner { position:fixed; left:50%; top:38%; transform:translate(-50%,-50%); z-index:60;
     background:#000000cc; border:2px solid #ffcf3f; border-radius:16px; padding:18px 28px;
     color:#fff; text-align:center; font-size:clamp(17px,3.2vmin,26px); line-height:1.7;
@@ -363,6 +378,7 @@
       <div class="row">
         <button id="homeRulesBtn" class="secondary">📖 規則說明</button>
         <button id="homeTaiBtn" class="secondary">🧮 台數說明</button>
+        <button id="homeRecordsBtn" class="secondary">🏆 本機戰績</button>
       </div>
       <div class="err" id="homeErr"></div>
       <div class="hint">開桌後把房間代碼給朋友，朋友開同一個網址輸入代碼即可加入。<br>
@@ -413,6 +429,7 @@
       <button id="fsBtn" class="secondary">⛶ 全畫面</button>
       <button id="rulesBtn" class="secondary">📖 規則說明</button>
       <button id="taiBtn" class="secondary">🧮 台數說明</button>
+      <button id="recordsBtn" class="secondary">🏆 本機戰績</button>
       <button id="leaveBtn">離開牌桌</button>
     </div>
   </div>
@@ -429,6 +446,7 @@
       <div class="info-tabs">
         <button id="infoRulesTab" class="secondary">📖 規則說明</button>
         <button id="infoTaiTab" class="secondary">🧮 台數說明</button>
+        <button id="infoRecordsTab" class="secondary">🏆 本機戰績</button>
       </div>
       <div id="infoBody"></div>
     </div>
@@ -787,21 +805,122 @@ const TAI_HTML=`
     <tr><td>哩咕哩咕</td><td class="tai-num">8</td><td>開桌開啟時，八對胡牌</td></tr>
   </table>
   <div class="info-note"><b>不計台：天胡、地胡、河底撈魚。</b>起手／首摸胡照正常算門清、自摸等台；最後一張打出被胡也不另計河底。花只算正花與集滿，風只算門風刻與圈風刻，單張不算台。</div>`;
+
+/* ===== 本機戰績（不用登入，存這台裝置的 localStorage）=====
+   每局結算伺服器附 result.stats 事件；以 房間+事件id+累計分數 去重，
+   同一局重複輪詢/重連只記一次。只記真人玩家（電腦不記），以名字區分；
+   換裝置/清除瀏覽器資料戰績就沒了，也不會同步到其他裝置。 */
+const RECORDS_KEY='mj_records_v1';
+function loadRecords(){
+  try{
+    const r=JSON.parse(localStorage.getItem(RECORDS_KEY)||'null');
+    if(r && typeof r==='object' && r.players && Array.isArray(r.seen)) return r;
+  }catch(e){}
+  return {players:{}, seen:[]};
+}
+function saveRecords(r){
+  try{ localStorage.setItem(RECORDS_KEY, JSON.stringify(r)); }catch(e){}
+}
+function emptyRecord(){
+  return {games:0,hands:0,wins:0,selfDraw:0,ron:0,dealIn:0,
+    mijiDeclares:0,mijiWins:0,totalScore:0,bestTai:0,lastPlayed:0};
+}
+/* 純函數：把一局 stats 套進戰績物件；已記過回傳 false（去重） */
+function applyHandStats(records, roomCode, st){
+  if(!st || !Array.isArray(st.players)) return false;
+  const key=[roomCode||'', st.id||('hand'+st.handNumber),
+    (st.scores||[]).join('/')].join('|');
+  if(records.seen.includes(key)) return false;
+  records.seen.push(key);
+  if(records.seen.length>1000) records.seen=records.seen.slice(-1000);
+  const now=Date.now();
+  st.players.forEach((pl,seat)=>{
+    if(!pl || pl.bot || !pl.name) return; // 電腦不記
+    const r=records.players[pl.name] || (records.players[pl.name]=emptyRecord());
+    r.hands++;
+    if(st.gameEnd) r.games++;
+    r.totalScore += (st.scoreDelta && st.scoreDelta[seat]) || 0;
+    if((st.mijiDeclared||[]).includes(seat)) r.mijiDeclares++;
+    r.lastPlayed=now;
+  });
+  for(const w of (st.winners||[])){
+    const pl=st.players[w.seat];
+    if(pl && !pl.bot && pl.name){
+      const r=records.players[pl.name];
+      r.wins++;
+      if(w.selfDraw) r.selfDraw++; else r.ron++;
+      if(w.miji) r.mijiWins++;
+      if((w.taiTotal||0)>r.bestTai) r.bestTai=w.taiTotal;
+    }
+    if(!w.selfDraw && w.from!=null){
+      const fp=st.players[w.from];
+      if(fp && !fp.bot && fp.name) records.players[fp.name].dealIn++;
+    }
+  }
+  return true;
+}
+function recordHandResult(v){
+  if(!v || (v.phase!=='handEnd' && v.phase!=='gameEnd')) return;
+  const st=v.game && v.game.result && v.game.result.stats;
+  if(!st) return;
+  const records=loadRecords();
+  if(applyHandStats(records, v.code, st)) saveRecords(records);
+}
+function escHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function recordsHtml(){
+  const records=loadRecords();
+  const rows=Object.entries(records.players)
+    .sort((a,b)=>b[1].totalScore-a[1].totalScore || b[1].wins-a[1].wins);
+  if(!rows.length)
+    return '<div class="info-note">還沒有戰績。打完一局結算後會自動記錄在這台裝置（不用登入）；'+
+      '只記真人玩家，換裝置或清除瀏覽器資料就會消失。</div>';
+  const body=rows.map(([name,r])=>{
+    const rate=r.hands?Math.round(r.wins/r.hands*100):0;
+    const cls=r.totalScore>0?'pos':(r.totalScore<0?'neg':'');
+    return '<tr><td class="rec-name">'+escHtml(name)+'</td>'+
+      '<td>'+r.games+'</td><td>'+r.hands+'</td><td>'+r.wins+'（'+rate+'%）</td>'+
+      '<td>'+r.selfDraw+'</td><td>'+r.ron+'</td><td>'+r.dealIn+'</td>'+
+      '<td>'+r.mijiDeclares+'／'+r.mijiWins+'</td><td>'+r.bestTai+'</td>'+
+      '<td class="'+cls+'">'+(r.totalScore>0?'+':'')+r.totalScore+'</td></tr>';
+  }).join('');
+  return '<div class="info-note">戰績存在這台裝置的瀏覽器（不用登入、不上傳）；'+
+    '以名字區分、只記真人玩家，同名會合併。換裝置或清除瀏覽器資料就會消失。</div>'+
+    '<div class="records-wrap"><table class="records-table"><tr>'+
+    '<th>玩家</th><th>場數</th><th>局數</th><th>胡牌</th><th>自摸</th><th>放槍胡</th>'+
+    '<th>放槍</th><th>咪機宣告／胡</th><th>最高台</th><th>總分</th></tr>'+body+'</table></div>'+
+    '<button id="clearRecordsBtn">🗑 清除本機戰績</button>';
+}
+function bindClearRecords(){
+  const btn=$('clearRecordsBtn');
+  if(!btn) return;
+  btn.onclick=()=>{
+    if(!confirm('確定清除這台裝置的全部本機戰績？清除後無法復原。')) return;
+    try{ localStorage.removeItem(RECORDS_KEY); }catch(e){}
+    openInfo('records');
+  };
+}
 function openInfo(kind){
-  $('infoTitle').textContent=kind==='tai'?'台數說明':'規則說明';
-  $('infoBody').innerHTML=kind==='tai'?TAI_HTML:RULES_HTML;
+  $('infoTitle').textContent=kind==='tai'?'台數說明':(kind==='records'?'本機戰績':'規則說明');
+  $('infoBody').innerHTML=kind==='tai'?TAI_HTML:(kind==='records'?recordsHtml():RULES_HTML);
   $('infoBody').scrollTop=0;
-  $('infoRulesTab').classList.toggle('active',kind!=='tai');
+  $('infoRulesTab').classList.toggle('active',kind==='rules');
   $('infoTaiTab').classList.toggle('active',kind==='tai');
+  $('infoRecordsTab').classList.toggle('active',kind==='records');
   $('infoOverlay').classList.add('open');
+  if(kind==='records') bindClearRecords();
 }
 function closeInfo(){ $('infoOverlay').classList.remove('open'); }
 $('rulesBtn').onclick=()=>openInfo('rules');
 $('taiBtn').onclick=()=>openInfo('tai');
+$('recordsBtn').onclick=()=>openInfo('records');
 $('homeRulesBtn').onclick=()=>openInfo('rules');
 $('homeTaiBtn').onclick=()=>openInfo('tai');
+$('homeRecordsBtn').onclick=()=>openInfo('records');
 $('infoRulesTab').onclick=()=>openInfo('rules');
 $('infoTaiTab').onclick=()=>openInfo('tai');
+$('infoRecordsTab').onclick=()=>openInfo('records');
 $('infoCloseBtn').onclick=closeInfo;
 $('infoOverlay').onclick=e=>{ if(e.target===$('infoOverlay')) closeInfo(); };
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeInfo(); });
@@ -1365,6 +1484,132 @@ function resultHandHTML(w){
   }
   return hand.map(t=>tileEl(t,'meld-tile')).join('')+win;
 }
+
+/* ===== 遊戲結束總結圖（自動產生，點按鈕儲存/分享）=====
+   網頁無法在無使用者操作下自動存入手機相簿（iOS/Android 限制），
+   因此總結畫面自動用 canvas 產生 PNG 預覽，使用者點按鈕以 Web Share
+   分享檔案（可存相簿/傳 LINE），不支援時退回下載 PNG。 */
+let summaryShot={key:'',url:'',blob:null};
+function tileShort(t){
+  if(t<9) return NUM[t]+'筒';
+  if(t<18) return NUM[t-9]+'條';
+  if(t<27) return NUM[t-18]+'萬';
+  return ['東','南','西','北','中','發','白','春','夏','秋','冬','梅','蘭','竹','菊'][t-27];
+}
+function summaryShotKey(){
+  const g=view.game;
+  return [code,g.scores.join(','),JSON.stringify(g.result||null)].join('|');
+}
+function drawSummaryCanvas(){
+  const g=view.game, r=g.result;
+  const W=1080,H=1350,c=document.createElement('canvas'); c.width=W; c.height=H;
+  const x=c.getContext('2d');
+  if(!x.roundRect) x.roundRect=function(a,b,w,h){ this.rect(a,b,w,h); }; // 舊 Safari 相容
+  const grad=x.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'#0b6b3a'); grad.addColorStop(1,'#063d22');
+  x.fillStyle=grad; x.fillRect(0,0,W,H);
+  x.strokeStyle='#ffcf3f'; x.lineWidth=6; x.strokeRect(24,24,W-48,H-48);
+  x.textAlign='center'; x.fillStyle='#ffcf3f';
+  x.font='900 76px "PingFang TC","Microsoft JhengHei",sans-serif';
+  x.fillText('台灣16張麻將',W/2,130);
+  x.fillStyle='#fff'; x.font='900 64px "PingFang TC","Microsoft JhengHei",sans-serif';
+  x.fillText('牌局總結',W/2,215);
+  const d=new Date(), pad=n=>String(n).padStart(2,'0');
+  x.font='36px "PingFang TC","Microsoft JhengHei",sans-serif'; x.fillStyle='#cfe8d8';
+  x.fillText(`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}｜房間 ${code}｜底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds}圈`,W/2,275);
+  // 排名
+  const ranked=view.players.map((p,i)=>({name:p.name,score:g.scores[i],seat:i}))
+    .sort((a,b)=>b.score-a.score||a.seat-b.seat);
+  let rank=0,prev=null,y=330;
+  ranked.forEach((p,idx)=>{
+    if(p.score!==prev){ rank=idx+1; prev=p.score; }
+    const champ=rank===1;
+    x.fillStyle=champ?'rgba(255,207,63,.28)':'rgba(255,255,255,.10)';
+    x.beginPath(); x.roundRect(90,y,W-180,104,24); x.fill();
+    if(champ){ x.strokeStyle='#ffcf3f'; x.lineWidth=4; x.stroke(); }
+    x.textAlign='left'; x.fillStyle='#ffcf3f';
+    x.font='900 48px "PingFang TC","Microsoft JhengHei",sans-serif';
+    x.fillText((champ?'👑 ':'')+'第'+rank+'名',130,y+68);
+    x.fillStyle='#fff';
+    let nm=p.name+(p.seat===mySeat?'（你）':'');
+    while(x.measureText(nm).width>380 && nm.length>1) nm=nm.slice(0,-1);
+    x.fillText(nm,420,y+68);
+    x.textAlign='right';
+    x.fillStyle=p.score>0?'#7dff9a':p.score<0?'#ff9a9a':'#fff';
+    x.fillText((p.score>0?'+':'')+p.score,W-130,y+68);
+    y+=128;
+  });
+  y+=26;
+  // 最後一局
+  x.textAlign='center'; x.fillStyle='#ffcf3f';
+  x.font='900 46px "PingFang TC","Microsoft JhengHei",sans-serif';
+  if(!r||r.type==='draw'){
+    x.fillText('最後一局：流局',W/2,y+40);
+  }else{
+    for(const w of r.winners){
+      x.fillText(`最後一局：${view.players[w.seat].name} ${w.selfDraw?'自摸':'胡牌'} ${w.taiTotal}台`,W/2,y+40); y+=66;
+      x.fillStyle='#fff'; x.font='36px "PingFang TC","Microsoft JhengHei",sans-serif';
+      const tai=w.taiList.map(t=>t.name+t.tai+'台').join('、')||'無台';
+      x.fillText(tai.length>30?tai.slice(0,30)+'…':tai,W/2,y+30); y+=58;
+      // 胡牌手牌：副露+手牌，胡張最右金框
+      const tiles=[];
+      w.melds.forEach(m=>m.tiles.forEach(t=>tiles.push({t})));
+      const hand=w.hand.slice();
+      if(w.winningTile!==null&&w.winningTile!==undefined){
+        const i=hand.indexOf(w.winningTile); if(i>=0) hand.splice(i,1);
+      }
+      hand.forEach(t=>tiles.push({t}));
+      if(w.winningTile!==null&&w.winningTile!==undefined) tiles.push({t:w.winningTile,win:true});
+      const tw=Math.min(52,(W-140)/Math.max(tiles.length,1)), th=tw*1.4;
+      let tx=(W-tw*tiles.length)/2;
+      tiles.forEach(o=>{
+        x.fillStyle='#fff8e7'; x.beginPath(); x.roundRect(tx,y,tw-3,th,7); x.fill();
+        if(o.win){ x.strokeStyle='#ffcf3f'; x.lineWidth=5; x.stroke(); }
+        x.fillStyle=o.t===31?'#c62f2f':o.t===32?'#178a4c':'#222';
+        x.font=`900 ${Math.round(tw*.52)}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+        const label=tileShort(o.t);
+        if(label.length>1){
+          x.fillText(label[0],tx+tw/2,y+th*.42);
+          x.fillStyle=label[1]==='萬'?'#c62f2f':label[1]==='條'?'#178a4c':'#1d4f9e';
+          x.fillText(label[1],tx+tw/2,y+th*.86);
+        }else x.fillText(label,tx+tw/2,y+th*.68);
+        tx+=tw;
+      });
+      y+=th+44;
+      x.fillStyle='#ffcf3f'; x.font='900 46px "PingFang TC","Microsoft JhengHei",sans-serif';
+    }
+  }
+  x.fillStyle='#cfe8d8'; x.font='34px "PingFang TC","Microsoft JhengHei",sans-serif';
+  x.fillText('taiwan-mahjong-16.onrender.com',W/2,H-64);
+  return c;
+}
+function ensureSummaryShot(){
+  const key=summaryShotKey();
+  const img=$('summaryShotImg');
+  if(summaryShot.key===key&&summaryShot.url){ if(img) img.src=summaryShot.url; return; }
+  try{
+    drawSummaryCanvas().toBlob(blob=>{
+      if(!blob) return;
+      if(summaryShot.url) URL.revokeObjectURL(summaryShot.url);
+      summaryShot={key,blob,url:URL.createObjectURL(blob)};
+      const el=$('summaryShotImg'); if(el) el.src=summaryShot.url;
+    },'image/png');
+  }catch(e){}
+}
+async function saveSummaryShot(){
+  if(!summaryShot.blob){ ensureSummaryShot(); alert('總結圖產生中，請再點一次'); return; }
+  const file=new File([summaryShot.blob],'台灣16張麻將-牌局總結.png',{type:'image/png'});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:'台灣16張麻將牌局總結'});
+      return;
+    }
+  }catch(e){ if(e&&e.name==='AbortError') return; }
+  const a=document.createElement('a');
+  a.href=summaryShot.url; a.download=file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 function renderResult(){
   const g=view.game, r=g.result;
   const isGameEnd=view.phase==='gameEnd';
@@ -1385,6 +1630,9 @@ function renderResult(){
         `<span class="summary-amount ${x.score>0?'pos':x.score<0?'neg':''}">${x.score>0?'+':''}${x.score}</span></div>`;
     });
     h+='</div>';
+    h+='<div class="summary-shot"><img id="summaryShotImg" alt="牌局總結圖預覽">'+
+       '<div class="hint">總結圖已自動產生，點下方按鈕儲存或分享（手機也可長按圖片儲存）</div></div>'+
+       '<button id="shotBtn" class="secondary">📸 儲存／分享總結圖</button>';
     h+= mySeat===view.hostSeat
       ? '<button id="againBtn">再開一局（重新抓位）</button>'
       : '<div class="hint">等待桌主決定是否再開…</div>';
@@ -1417,6 +1665,7 @@ function renderResult(){
   $('overlayCard').innerHTML=h;
   const nb=$('nextBtn'); if(nb) nb.onclick=()=>act({type:'nextHand'});
   const sb=$('summaryBtn'); if(sb) sb.onclick=()=>act({type:'viewSummary'});
+  const shot=$('shotBtn'); if(shot){ shot.onclick=saveSummaryShot; ensureSummaryShot(); }
   const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
     try{ const d=await api('/api/start',{code,token,settings:settingsFromUI()}); lastHash=''; applyView(d.view); }
     catch(e){ alert(e.message); }
@@ -1425,6 +1674,7 @@ function renderResult(){
 
 function applyView(v){
   if(!v) return;
+  recordHandResult(v); // 本機戰績：每局結算記一次（去重），重連/重複輪詢不重複
   view=v; mySeat=v.mySeat;
   if(voiceJoined && voiceSeat!==-1 && voiceSeat!==mySeat){
     // 抓位重排座位：關掉舊連線，用新座位重新加入語音（麥克風不用重開）
