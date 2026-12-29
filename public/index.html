@@ -127,6 +127,13 @@
     transition:transform .08s; border-radius:9%; }
   .tile.hand-tile.selected { transform:translateY(-16px); outline:3px solid #ffcf3f; }
   .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .45); }
+  /* 聽牌提示：手牌上方 */
+  #tenpaiHint { position:absolute; left:50%; bottom:calc(var(--handH) + 3.2dvh);
+    transform:translateX(-50%); z-index:8; display:none; align-items:center; gap:6px;
+    background:#000000b8; border:1.5px solid #ffcf3f; border-radius:12px; padding:4px 10px;
+    color:#ffcf3f; font-size:clamp(12px,2vmin,16px); font-weight:bold; white-space:nowrap; }
+  #tenpaiHint .tile { width:3.4vmin; height:4.9vmin; }
+  #tenpaiHint .remain { color:#fff; font-size:.82em; margin-left:-3px; }
 
   /* 中央資訊 */
   #center { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); z-index:5;
@@ -254,6 +261,7 @@
     <div id="myFlowers"></div>
     <div class="meldbox" id="myMelds"></div>
     <div class="layer seatbox" id="seatBottom"></div>
+    <div id="tenpaiHint"></div>
     <div id="myHand"></div>
   </div>
   <div id="grabBanner"></div>
@@ -266,6 +274,7 @@
       <option value="male">👨 男聲</option>
       <option value="off">🔇 喊牌關</option>
     </select>
+    <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
     <button id="fsBtn" class="secondary">⛶ 全畫面</button>
     <button id="leaveBtn">離開牌桌</button>
   </div>
@@ -475,6 +484,11 @@ $('fsBtn').onclick=async()=>{
     if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
   }catch(e){ alert('此瀏覽器不支援全畫面鎖定，請手動橫放手機'); }
 };
+let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
+function syncTenpaiBtn(){ $('tenpaiBtn').textContent=tenpaiHintOn?'👂 聽牌提示開':'👂 聽牌提示關'; }
+$('tenpaiBtn').onclick=()=>{ tenpaiHintOn=!tenpaiHintOn;
+  localStorage.setItem('mj_tenpai_hint',tenpaiHintOn?'on':'off'); syncTenpaiBtn(); render(); };
+syncTenpaiBtn();
 $('callVoiceSelect').value=callVoice;
 $('callVoiceSelect').onchange=()=>{
   callVoice=$('callVoiceSelect').value;
@@ -864,6 +878,13 @@ function render(){
       else { selectedTile=t; beep(660,.05); render(); }
     };
   });
+  // 聽牌提示（伺服器只算自己手牌）
+  const th=$('tenpaiHint');
+  if(tenpaiHintOn && view.phase==='playing' && g.myWaits && g.myWaits.length){
+    th.style.display='flex';
+    th.innerHTML='聽牌 '+g.myWaits.map(w=>tileEl(w.tile,'')+
+      `<span class="remain">剩${w.remaining}</span>`).join('');
+  } else th.style.display='none';
   // 中央
   const rel=(g.current-mySeat+4)%4;
   $('turnArrow').style.transform='rotate('+[180,90,0,270][rel]+'deg)';
