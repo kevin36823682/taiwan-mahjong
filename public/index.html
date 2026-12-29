@@ -138,6 +138,10 @@
   .tile.meld-tile { width:4.8vmin; height:6.9vmin; }
   .tile.flower-tile { width:4.0vmin; height:5.8vmin; outline:2px solid #ffcf3f66; }
   .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; box-shadow:0 0 14px #ffcf3f; }
+  /* 選中手牌時，棄牌池裡相同的牌綠框亮起（現物一眼看見）；取消選取/出牌後自動清除 */
+  .tile.pool-tile.same-selected { position:relative; z-index:3;
+    outline:4px solid #2ee66b; outline-offset:-2px;
+    box-shadow:0 0 18px #2ee66b, 0 0 6px #2ee66b; transform:scale(1.14); }
 
   /* 自己手牌：盡量大、滿寬 */
   :root { --handW: min(calc((100vw - 30px) / 17.7), 10.2dvh); --handH: calc(var(--handW) * 1.45); }
@@ -267,6 +271,15 @@
   .records-table td.pos { color:#7dff9a; font-weight:900; }
   .records-table td.neg { color:#ff9a9a; font-weight:900; }
   .records-wrap { overflow-x:auto; }
+  .records-list { display:flex; flex-direction:column; gap:8px; margin:10px 0 12px; }
+  .records-row { display:flex; align-items:center; gap:14px; padding:12px 16px; border-radius:12px;
+    background:#ffffff14; border:1px solid #ffffff2a; font-size:clamp(17px,3vmin,22px); }
+  .records-row.own { background:linear-gradient(160deg,#ffcf3f33,#ffffff14);
+    border:2px solid #ffcf3f; box-shadow:0 0 14px #ffcf3f55; }
+  .records-name { flex:1; font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .records-row.own .records-name { color:#ffe27a; }
+  .records-amount { font-weight:900; font-variant-numeric:tabular-nums; }
+  .records-amount.pos { color:#7dff9a; } .records-amount.neg { color:#ff9a9a; }
   #clearRecordsBtn { background:#c62f2f; color:#fff; }
 
   .overlay { position:absolute; inset:0; background:#000000a8; z-index:40; display:none;
@@ -775,6 +788,7 @@ const RULES_HTML=`
   <h3>其他</h3>
   <ul>
     <li>聽牌提示可在「☰ 設定」開關，顯示聽哪幾張、打哪張會聽與估計剩餘張數；只計算自己手牌。</li>
+    <li>選中手牌時，四家棄牌池裡相同的牌會綠框亮起，方便看現物；再點一次取消選取或打出後亮框清除。</li>
     <li>洗牌、抓位與骰子使用加密亂數；電腦只用自己的手牌判斷。</li>
   </ul>`;
 const TAI_HTML=`
@@ -827,8 +841,16 @@ function emptyRecord(){
     mijiDeclares:0,mijiWins:0,totalScore:0,bestTai:0,lastPlayed:0};
 }
 /* 純函數：把一局 stats 套進戰績物件；已記過回傳 false（去重） */
-function applyHandStats(records, roomCode, st){
+function applyHandStats(records, roomCode, st, ownSeat){
   if(!st || !Array.isArray(st.players)) return false;
+  // 最近一桌四家：名稱+該場累計金額（含電腦與金額 0 的真人），自己座位記下供顯示排最前
+  const seat=(typeof ownSeat==='number' && st.players[ownSeat]) ? ownSeat
+    : (records.lastTable && typeof records.lastTable.ownSeat==='number' ? records.lastTable.ownSeat : 0);
+  records.lastTable={ownSeat:seat,
+    ownName:(st.players[seat]&&st.players[seat].name)||'',
+    players:st.players.map((pl,i)=>({name:(pl&&pl.name)||('玩家'+(i+1)),
+      bot:!!(pl&&pl.bot), amount:(st.scores&&st.scores[i])||0})),
+    updatedAt:Date.now()};
   const key=[roomCode||'', st.id||('hand'+st.handNumber),
     (st.scores||[]).join('/')].join('|');
   if(records.seen.includes(key)) return false;
@@ -865,32 +887,49 @@ function recordHandResult(v){
   const st=v.game && v.game.result && v.game.result.stats;
   if(!st) return;
   const records=loadRecords();
-  if(applyHandStats(records, v.code, st)) saveRecords(records);
+  applyHandStats(records, v.code, st, (typeof v.mySeat==='number'?v.mySeat:mySeat));
+  saveRecords(records);
 }
 function escHtml(s){
   return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function recordsHtml(){
   const records=loadRecords();
-  const rows=Object.entries(records.players)
-    .sort((a,b)=>b[1].totalScore-a[1].totalScore || b[1].wins-a[1].wins);
+  const ownName=(records.lastTable&&records.lastTable.ownName)||
+    (localStorage.getItem('mj_name')||'').trim();
+  let rows=[];
+  if(records.lastTable && Array.isArray(records.lastTable.players) &&
+     records.lastTable.players.length){
+    // 最近一桌四家，自己排最前，其餘依座位順序
+    const ps=records.lastTable.players;
+    const own=(typeof records.lastTable.ownSeat==='number' && ps[records.lastTable.ownSeat])
+      ? records.lastTable.ownSeat : Math.max(0,ps.findIndex(pl=>pl.name===ownName));
+    rows=[0,1,2,3].map(k=>ps[(own+k)%4]).filter(Boolean)
+      .map((pl,i)=>({name:pl.name, amount:pl.amount||0, own:i===0}));
+  }else{
+    // 舊資料（尚無最近一桌）：自己最前，其餘依總分，最多四家
+    const entries=Object.entries(records.players||{});
+    const own=entries.find(([n])=>n===ownName);
+    const others=entries.filter(([n])=>n!==ownName)
+      .sort((a,b)=>b[1].totalScore-a[1].totalScore);
+    if(ownName) rows.push({name:ownName, amount:own?own[1].totalScore:0, own:true});
+    for(const [n,r] of others){
+      if(rows.length>=4) break;
+      rows.push({name:n, amount:r.totalScore||0, own:false});
+    }
+  }
   if(!rows.length)
     return '<div class="info-note">還沒有戰績。打完一局結算後會自動記錄在這台裝置（不用登入）；'+
-      '只記真人玩家，換裝置或清除瀏覽器資料就會消失。</div>';
-  const body=rows.map(([name,r])=>{
-    const rate=r.hands?Math.round(r.wins/r.hands*100):0;
-    const cls=r.totalScore>0?'pos':(r.totalScore<0?'neg':'');
-    return '<tr><td class="rec-name">'+escHtml(name)+'</td>'+
-      '<td>'+r.games+'</td><td>'+r.hands+'</td><td>'+r.wins+'（'+rate+'%）</td>'+
-      '<td>'+r.selfDraw+'</td><td>'+r.ron+'</td><td>'+r.dealIn+'</td>'+
-      '<td>'+r.mijiDeclares+'／'+r.mijiWins+'</td><td>'+r.bestTai+'</td>'+
-      '<td class="'+cls+'">'+(r.totalScore>0?'+':'')+r.totalScore+'</td></tr>';
+      '換裝置或清除瀏覽器資料就會消失。</div>';
+  const body=rows.map(r=>{
+    const cls=r.amount>0?'pos':(r.amount<0?'neg':'');
+    return '<div class="records-row'+(r.own?' own':'')+'">'+
+      '<span class="records-name">'+escHtml(r.name)+(r.own?'（你）':'')+'</span>'+
+      '<span class="records-amount '+cls+'">'+(r.amount>0?'+':'')+r.amount+'</span></div>';
   }).join('');
-  return '<div class="info-note">戰績存在這台裝置的瀏覽器（不用登入、不上傳）；'+
-    '以名字區分、只記真人玩家，同名會合併。換裝置或清除瀏覽器資料就會消失。</div>'+
-    '<div class="records-wrap"><table class="records-table"><tr>'+
-    '<th>玩家</th><th>場數</th><th>局數</th><th>胡牌</th><th>自摸</th><th>放槍胡</th>'+
-    '<th>放槍</th><th>咪機宣告／胡</th><th>最高台</th><th>總分</th></tr>'+body+'</table></div>'+
+  return '<div class="info-note">最近一桌四家金額，自己排在最前面。'+
+    '戰績存在這台裝置的瀏覽器（不用登入、不上傳），換裝置或清除瀏覽器資料就會消失。</div>'+
+    '<div class="records-list">'+body+'</div>'+
     '<button id="clearRecordsBtn">🗑 清除本機戰績</button>';
 }
 function bindClearRecords(){
@@ -1164,7 +1203,8 @@ function meldFlowerHTML(seat){
 function poolHTML(seat){
   const g=view.game, last=g.lastDiscard;
   return g.discards[seat].map((t,i)=>
-    tileEl(t,'pool-tile',(last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')).join('');
+    tileEl(t,'pool-tile',((last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')+
+      (selectedTile!==null&&t===selectedTile?' same-selected':''))).join('');
 }
 function renderWalls(wallCount, opening){
   // 透視梯形牌牆：四邊各 18 墩共 72 墩，上邊短、下邊寬、左右斜邊。
@@ -1312,6 +1352,7 @@ function render(){
       const t=Number(el.dataset.tile);
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
+      else if(selectedTile===t){ selectedTile=null; render(); } // 再點一次取消選取，棄牌池亮框清除
       else { selectedTile=t; beep(660,.05); render(); }
     };
   });
