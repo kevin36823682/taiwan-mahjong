@@ -483,7 +483,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, ownTurnCounts: [0,0,0,0],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -546,6 +546,7 @@ function startHand(room) {
   g.openKongNoSelfWinSeat = null; // 明槓前已聽牌者，本次補摸不能自摸
   g.selectedTiles = [null,null,null,null]; g._timer = null; g._claimsSince = null;
   g.ownTurnCounts = [0,0,0,0]; // 各家自己的摸牌回合數（碰後同回合不可補槓，下一輪自己摸牌才可）
+  g.pongPassLocks = [[],[],[],[]]; // 過水碰：過碰同張牌在自己下次打牌前不可再碰
   g.endSummaryViewed = [false,false,false,false]; // 最後一局先看胡牌結算，按下一步才看總結（各家獨立、伺服器同步）
   // 發牌 16 張（含補花）
   for (let i = 0; i < 16; i++)
@@ -706,6 +707,26 @@ function chowForbidden(tile, combo) {
   if (combo.every(t => t > tile) && tile % 9 <= 5) out.push(tile + 3);
   return out;
 }
+/* 過水碰：可碰卻沒碰（過／逾時／被優先權跳過／改選其他宣告）的牌，
+   在自己下次打牌前不能再碰同張；自己打出一張後解除。只限制碰，
+   吃、槓、胡不受影響。電腦宣告同樣只用 doDiscard 產生的 acts。 */
+function pongPassLocks(g) {
+  if (!Array.isArray(g.pongPassLocks) || g.pongPassLocks.length !== 4)
+    g.pongPassLocks = [[], [], [], []];
+  return g.pongPassLocks;
+}
+function isPongPassLocked(g, seat, tile) {
+  return pongPassLocks(g)[seat].includes(tile);
+}
+function recordPongPasses(g, entries, tile) {
+  const locks = pongPassLocks(g);
+  for (const [seatKey, c] of entries) {
+    const seat = Number(seatKey);
+    if (c.acts.includes('pong') && (!c.response || c.response.type !== 'pong') &&
+        !locks[seat].includes(tile))
+      locks[seat].push(tile);
+  }
+}
 /* 家規：明槓不能槓上家打出的牌。claimant 的上家是 (claimant + 3) % 4，
    即 discarder === (claimant + 3) % 4（等同 claimant === (discarder + 1) % 4）時不可槓；
    碰、胡不限來源，吃牌仍只限上家。電腦宣告同樣只用這裡產生的 acts。 */
@@ -718,6 +739,7 @@ function doDiscard(room, seat, tile) {
   if (idx === -1) return false;
   if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(tile)) return false; // 食替
   g.forbidden = null;
+  pongPassLocks(g)[seat] = []; // 自己已打牌，過水碰解除
   clearGameTimer(room, 'discard');
   if (Array.isArray(g.selectedTiles)) g.selectedTiles[seat] = null;
   if (g.openKongNoSelfWinSeat === seat) g.openKongNoSelfWinSeat = null; // 已打牌，限制結束
@@ -746,7 +768,7 @@ function doDiscard(room, seat, tile) {
     }
     const cnt = g.hands[s].filter(t => t === tile).length;
     if (cnt >= 3 && canClaimKong(seat, s)) acts.push('kong'); // 明槓不能槓上家
-    if (cnt >= 2) acts.push('pong');
+    if (cnt >= 2 && !isPongPassLocked(g, s, tile)) acts.push('pong'); // 過水碰鎖定中不給碰
     if (s === (seat + 1) % 4 && tile < 27) {
       const h = g.hands[s];
       const combos = [];
@@ -803,6 +825,7 @@ function resolveClaims(room) {
   if (!canResolveClaimsEarly(g.claims)) return; // 等更高/同等優先權者回應
   // 提前結算：未回應的低優先權者視為過（吃牌面板隨 claims 清除消失）
   for (const [, c] of entries) if (!c.response) c.response = { type: 'pass', skipped: true };
+  if (!(g.lastDiscard && g.lastDiscard.kongRob)) recordPongPasses(g, entries, g.lastDiscard.tile); // 過水碰
   const { tile, from } = g.lastDiscard;
   const winners = entries.filter(([, c]) => c.response.type === 'win').map(([s]) => Number(s));
   const claims = g.claims;
@@ -1285,6 +1308,7 @@ function playerView(room, seat) {
       myDiscardHints: seat >= 0 ? discardTenpaiHints(room, seat) : [], // 只算自己回合
       claimKongRob: !!(g.lastDiscard && g.lastDiscard.kongRob),
       myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
+      myPongPassLocks: seat >= 0 ? pongPassLocks(g)[seat].slice() : [],
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
       mijiEvent: g.mijiEvent || null,
@@ -1531,4 +1555,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
+module.exports = { server, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick };
