@@ -41,6 +41,20 @@ function buildWall() {
 }
 const sortHand = h => h.sort((a, b) => a - b);
 
+/* ---------- 可驗證洗牌（provably fair） ----------
+   開局：伺服器產生牌牆 + 隨機 salt，公布 commitment = SHA256(salt|骰子|牌牆順序)。
+   牌牆順序為 buildWall() 的原始陣列（摸牌由陣列尾端 pop，即反序為實際摸牌順序）。
+   本局結束（胡牌/流局）才公開 salt 與完整牌牆，任何人可重算雜湊驗證中途未換牌。
+   進行中絕不公開 salt/牌牆，否則等於洩漏所有人未摸的牌。 */
+function fairnessCommitment(salt, wall, dice) {
+  return crypto.createHash('sha256')
+    .update(`mj1|${salt}|${dice.join(',')}|${wall.join(',')}`)
+    .digest('hex');
+}
+function verifyFairness(salt, wall, dice, commitment) {
+  return fairnessCommitment(salt, wall, dice) === commitment;
+}
+
 /* ---------- 擲骰開門（台灣三顆骰子） ----------
    莊家擲 3 顆骰子，總和 sum（3–18）：
    1) 從莊家起依出牌順序（莊家算第 1 家）數 sum 家，數到的那家開他面前的牌牆。
@@ -212,7 +226,9 @@ function startGame(room) {
     discards: [[], [], [], []], flowers: [[], [], [], []],
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
-    dice: null, opening: null,
+    dice: null, opening: null, fairness: null,
+    // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
+    grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
   log(room, '抓位完成：' + room.players.map((p, i) => WINDS[i] + '家 ' + p.name).join('、') + '，東家莊');
   startHand(room);
@@ -241,6 +257,12 @@ function startHand(room) {
   g.dice = rolled.dice;
   g.opening = rolled.opening;
   g.wall = buildWall();
+  // 可驗證洗牌：先固定牌牆與 salt 並公布雜湊，結束才公開內容
+  const salt = crypto.randomBytes(32).toString('hex');
+  g.fairness = {
+    commitment: fairnessCommitment(salt, g.wall, g.dice),
+    salt, wall: g.wall.slice(), dice: g.dice.slice(),
+  };
   g.hands = [[], [], [], []];
   g.melds = [[], [], [], []];
   g.discards = [[], [], [], []];
@@ -572,6 +594,13 @@ function playerView(room, seat) {
       dealer: g.dealer, dealerStreak: g.dealerStreak, windRound: g.windRound,
       handNumber: g.handNumber, scores: g.scores, wallCount: g.wall.length,
       dice: g.dice, opening: g.opening,
+      // 進行中只公布雜湊；本局結束後才公開 salt+牌牆供驗證
+      grabSeats: g.grabSeats, grabId: g.grabId,
+      fairnessCommitment: g.fairness ? g.fairness.commitment : null,
+      fairnessReveal: (g.fairness && (room.phase === 'handEnd' || room.phase === 'gameEnd'))
+        ? { salt: g.fairness.salt, wall: g.fairness.wall.slice(), dice: g.fairness.dice.slice(),
+            commitment: g.fairness.commitment }
+        : null,
       seatWinds: [0, 1, 2, 3].map(s => seatWindOf(g, s)),
       current: g.current, turnPhase: g.turnPhase,
       discards: g.discards, flowers: g.flowers, melds: g.melds,
@@ -763,4 +792,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf };
+module.exports = { server, isWinning, calcTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, fairnessCommitment, verifyFairness };
