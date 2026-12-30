@@ -890,14 +890,14 @@ function startHand(room) {
   for (let s = 0; s < 4; s++) sortHand(g.hands[s]);
   g.turnPhase = 'discard';
   g.flowerReadyAt = null; g.flowerPace = null;
-  // 開局補花逐張停 1 秒喊「補花」：配合前端動畫補花階段（約開局後 4.25 秒起，
+  // 開局補花逐張停 1 秒喊「補花」：配合前端動畫補花階段（約開局後 5.1 秒起，抓完停頓看完整手牌後，
   // 莊家先、依序各家、每張間隔 1 秒），開局等待同步拉長到喊完才開始打。
   const openingFlowers = (g.openingFlowerCounts || []).reduce((a, b) => a + b, 0);
   g.openingReadyAt = Date.now() + (OPENING_ANIM_MS > 0
-    ? Math.max(OPENING_ANIM_MS, 5600 + openingFlowers * FLOWER_DELAY_MS)
+    ? Math.max(OPENING_ANIM_MS, 6150 + openingFlowers * FLOWER_DELAY_MS)
     : 0); // 電腦等開局動畫＋補花喊完才動作
   if (openingFlowers) {
-    let at = OPENING_ANIM_MS > 0 ? 4250 : 0;
+    let at = OPENING_ANIM_MS > 0 ? 5100 : 0;
     for (let k = 0; k < 4; k++) {
       const seat = (g.dealer + k) % 4;
       const count = (g.openingFlowerCounts || [])[seat] || 0;
