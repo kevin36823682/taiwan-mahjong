@@ -1725,15 +1725,15 @@ function nameplateHTML(seat){
     (seat===g.dealer?`<span class="dealer-badge" title="莊家">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
     `<span class="pname-text">${wind} ${escapeHtml(p.name)}${vIcon}</span>`+
     (offline?' <span class="offline-tag">🔴斷線</span>':'')+
-    `<span>${g.scores[seat]>0?'+':''}${g.scores[seat]}</span>`+
-    (seat!==mySeat?`<span class="hand-count" title="剩餘手牌張數">${g.handCounts[seat]}張</span>`:'')+
+    `<span>${((g.scores||[])[seat]||0)>0?'+':''}${(g.scores||[])[seat]||0}</span>`+
+    (seat!==mySeat?`<span class="hand-count" title="剩餘手牌張數">${(g.handCounts||[])[seat]??''}張</span>`:'')+
     `</div>`+
     (isMiji?'<div class="miji-badge">🔒 咪機聽牌中</div>':'');
 }
 function backsHTML(seat, vert){
   const g=view.game;
   if(seat===mySeat || !view.players[seat]) return '';
-  return `<div class="backs${vert?' vert':''}">`+'<div class="back"></div>'.repeat(Math.min(g.handCounts[seat],17))+'</div>';
+  return `<div class="backs${vert?' vert':''}">`+'<div class="back"></div>'.repeat(Math.min((g.handCounts||[])[seat]||0,17))+'</div>';
 }
 function meldTilesHTML(m){
   // 選中要打的牌時，檯面上吃/碰/槓副露裡相同的牌也亮框（同棄牌池）
@@ -1752,18 +1752,19 @@ function meldTilesHTML(m){
 }
 function meldFlowerHTML(seat){
   const g=view.game; let h='';
-  if(!g.flowers[seat].length && !g.melds[seat].length) return '';
-  if(g.flowers[seat].length)
-    h+='<div class="flowers">'+g.flowers[seat].map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
-  if(g.melds[seat].length)
-    h+='<div class="melds">'+g.melds[seat].map(m=>
+  const flowers=(g.flowers||[])[seat]||[], melds=(g.melds||[])[seat]||[];
+  if(!flowers.length && !melds.length) return '';
+  if(flowers.length)
+    h+='<div class="flowers">'+flowers.map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
+  if(melds.length)
+    h+='<div class="melds">'+melds.map(m=>
       '<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+'</div>';
   return h;
 }
 function poolHTML(seat){
-  const g=view.game, last=g.lastDiscard;
-  return g.discards[seat].map((t,i)=>
-    tileEl(t,'pool-tile',((last&&last.from===seat&&i===g.discards[seat].length-1)?' last':'')+
+  const g=view.game, last=g.lastDiscard, discards=(g.discards||[])[seat]||[];
+  return discards.map((t,i)=>
+    tileEl(t,'pool-tile',((last&&last.from===seat&&i===discards.length-1)?' last':'')+
       (selectedTile!==null&&t===selectedTile?' same-selected':''))).join('');
 }
 function renderWalls(wallCount, opening){
@@ -1852,13 +1853,13 @@ function renderWalls(wallCount, opening){
       const f1=edges[0][0], f2=edges[0][1];
       h+=`<polygon points="${pt(f1[0],f1[1])} ${pt(f2[0],f2[1])} ${pt(f2[0],f2[1]+st.lift)} ${pt(f1[0],f1[1]+st.lift)}" fill="url(#sg)" stroke="${stroke}" stroke-width="${sw}"/>`;
       // 層間陰影線（壓在白邊上緣，兩層時看得出中間那條縫）
-      h+=`<line${tr} x1="${pt(f1[0],f1[1]+1.2).split(',')[0]}" y1="${(f1[1]+1.2).toFixed(1)}" x2="${f2[0].toFixed(1)}" y2="${(f2[1]+1.2).toFixed(1)}" stroke="#8a7c55" stroke-width="1.4"/>`;
+      h+=`<line x1="${pt(f1[0],f1[1]+1.2).split(',')[0]}" y1="${(f1[1]+1.2).toFixed(1)}" x2="${f2[0].toFixed(1)}" y2="${(f2[1]+1.2).toFixed(1)}" stroke="#8a7c55" stroke-width="1.4"/>`;
       // 藍色頂面
       h+=`<polygon points="${c.map(p=>pt(p[0],p[1])).join(' ')}" fill="url(#wg)" stroke="${stroke}" stroke-width="${sw}"/>`;
       // 頂面高光（沿牆方向一條，做出牌背弧面感）
       const hx1=cx-ux*hw*0.72-nx*hd*0.35, hy1=cy-uy*hw*0.72-ny*hd*0.35;
       const hx2=cx+ux*hw*0.72-nx*hd*0.35, hy2=cy+uy*hw*0.72-ny*hd*0.35;
-      h+=`<line${tr} x1="${hx1.toFixed(1)}" y1="${hy1.toFixed(1)}" x2="${hx2.toFixed(1)}" y2="${hy2.toFixed(1)}" stroke="#ffffff88" stroke-width="2.4" stroke-linecap="round"/>`;
+      h+=`<line x1="${hx1.toFixed(1)}" y1="${hy1.toFixed(1)}" x2="${hx2.toFixed(1)}" y2="${hy2.toFixed(1)}" stroke="#ffffff88" stroke-width="2.4" stroke-linecap="round"/>`;
     }
   });
   $('wallSvg').innerHTML=h;
@@ -1890,9 +1891,9 @@ function render(){
   $('poolLeft').innerHTML=poolHTML(left);
   $('poolRight').innerHTML=poolHTML(right);
   $('poolBottom').innerHTML=poolHTML(mySeat);
-  renderWalls(g.wallCount, g.opening);
+  try{ renderWalls(g.wallCount, g.opening); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
   // 自己手牌：摸入牌靠右分開，其餘排序
-  const hand=g.myHand.slice();
+  const hand=(g.myHand||[]).slice();
   let drawn=null;
   if(g.drawnTile!==null && g.current===mySeat){
     const idx=hand.lastIndexOf(g.drawnTile);
@@ -1900,7 +1901,7 @@ function render(){
   }
   hand.sort((a,b)=>a-b);
   const forbidden=(canDiscard()&&g.myForbiddenDiscards)?g.myForbiddenDiscards:[];
-  const canPreviewDiscard=g.myHand.length===17-3*((g.melds[mySeat]||[]).length);
+  const canPreviewDiscard=(g.myHand||[]).length===17-3*(((g.melds||[])[mySeat]||[]).length);
   const tenpaiDiscards=new Set((tenpaiHintOn && view.phase==='playing' && canPreviewDiscard)
     ? (g.myDiscardHints||[]).map(x=>x.discard) : []);
   const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+
@@ -1915,7 +1916,7 @@ function render(){
       // 電腦滑鼠/觸控筆：輪到自己單擊直接出牌，不必先選再點一次。
       // 例外：可宣告咪機且這張打了會聽時先選取，讓咪機按鈕出現，不誤打成普通出牌。
       // 手機觸控保留先選取看聽牌提示/亮框、再點一次出牌，避免誤觸。
-      const mijiChoice=canDiscard() && g.canDeclareMiji && !g.melds.some(m=>(m||[]).length) &&
+      const mijiChoice=canDiscard() && g.canDeclareMiji && !(g.melds||[]).some(m=>(m||[]).length) &&
         (g.myDiscardHints||[]).some(x=>x.discard===t);
       if(canDiscard() && e.pointerType!=='touch' && !mijiChoice){ doDiscard(t); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
@@ -1998,7 +1999,7 @@ function render(){
     }
   }
   if(g.lastDiscard){
-    const key=g.handNumber+'-'+g.discards.flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
+    const key=g.handNumber+'-'+(g.discards||[]).flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
     if(key!==lastSpokenKey){ lastSpokenKey=key;
       if(!mijiJustDeclared) speak(TILE_NAMES[g.lastDiscard.tile]); // 咪機喊聲優先，不被牌名蓋掉
       beep(440,.07,'triangle'); }
@@ -2089,7 +2090,7 @@ function renderActions(){
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
     if(g.mySelfWinBlocked) h+=`<span class="claim-label">明槓前已聽牌，本次補摸不能自摸，請打牌</span>`;
     if(g.myPassWinSelfBlocked) h+=`<span class="claim-label">過水胡鎖定中，摸到鎖定牌也不能自摸，請打牌解除</span>`;
-    if(g.canDeclareMiji && !g.melds.some(m=>(m||[]).length)){ // 桌上有人吃碰槓，全桌不顯示咪機按鈕
+    if(g.canDeclareMiji && !(g.melds||[]).some(m=>(m||[]).length)){ // 桌上有人吃碰槓，全桌不顯示咪機按鈕
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
       if(selectedTile!==null && hintTiles.includes(selectedTile))
         h+=`<button style="background:#7b2ff7;color:#fff" onclick="declareMiji(${selectedTile})">咪機打${TILE_NAMES[selectedTile]}（胡+8台）</button>`;
