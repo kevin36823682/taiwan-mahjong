@@ -737,13 +737,16 @@ function dotsSVG(n){
   return pos.map(p=>tangyuanFace(p[0],p[1],r,p[2])).join('');
 }
 function bambooStick(x,y,h,w,color,rot){
-  w*=0.72; // 條子竹節改細，根數與排法不變、仍可數
-  const dark=color==='#1d4f9e'?'#123a75':(color==='#c62f2f'?'#8f1d1d':'#0d6e33');
+  // 狗骨頭條：每根條子＝一根小骨頭，中央色點保留綠／藍／紅區別，根數與排法不變、仍可數
   const tr=rot?` transform="rotate(${rot} ${x} ${y+h/2})"`:'';
-  return `<g${tr}><rect x="${x-w/2}" y="${y}" width="${w}" height="${h}" rx="${w/2}" fill="${color}" stroke="${dark}" stroke-width="1.8"/>
-    <rect x="${x-w/2+1.2}" y="${y+h/3-2}" width="${w-2.4}" height="3.4" fill="#fff6d8"/>
-    <rect x="${x-w/2+1.2}" y="${y+2*h/3-2}" width="${w-2.4}" height="3.4" fill="#fff6d8"/>
-    <line x1="${x}" y1="${y+4}" x2="${x}" y2="${y+h-4}" stroke="#ffffff" stroke-width="1.7" opacity=".35" stroke-linecap="round"/></g>`;
+  const r=w*0.30, dx=w*0.23, sw=w*0.46;
+  const top=y+r*0.82, bot=y+h-r*0.82;
+  const knob=(cx,cy)=>`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="#fff6d8" stroke="#b5762a" stroke-width="1.7"/>`;
+  return `<g${tr}>`+
+    knob(x-dx,top)+knob(x+dx,top)+knob(x-dx,bot)+knob(x+dx,bot)+
+    `<rect x="${(x-sw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${sw.toFixed(1)}" height="${(bot-top).toFixed(1)}" rx="${(sw/2).toFixed(1)}" fill="#fff6d8" stroke="#b5762a" stroke-width="1.7"/>`+
+    `<rect x="${(x-sw/2+1.6).toFixed(1)}" y="${(top+1).toFixed(1)}" width="${(sw-3.2).toFixed(1)}" height="${(bot-top-2).toFixed(1)}" fill="#fff6d8"/>`+
+    `<circle cx="${x}" cy="${(y+h/2).toFixed(1)}" r="${Math.max(2.2,w*0.14).toFixed(1)}" fill="${color}"/></g>`;
 }
 function bambooSVG(n){
   const G='#159947', B='#1d4f9e', R='#c62f2f';
@@ -771,14 +774,14 @@ function bambooSVG(n){
     s+=`<line x1="56" y1="89" x2="58" y2="97" stroke="#f28c28" stroke-width="3" stroke-linecap="round"/>`;
     return s;
   }
-  if(n===8){ // 八條：上排 W 形、下排 M 形（傳統排法，竹節組成，不是文字）
+  if(n===8){ // 八條：上排 W 形、下排 M 形（傳統排法，狗骨頭組成，不是文字）
     let s='';
-    // 上排 W：四根斜竹 \ / \ /，底部兩兩相接成 W 的兩個谷底
+    // 上排 W：四根斜骨頭 \ / \ /，底部兩兩相接成 W 的兩個谷底
     s+=bambooStick(18,3,42,14,G,-22);
     s+=bambooStick(39,3,42,14,G,22);
     s+=bambooStick(61,3,42,14,G,-22);
     s+=bambooStick(82,3,42,14,G,22);
-    // 下排 M：四根斜竹 / \ / \，頂部兩兩相接成 M 的兩個峰頂
+    // 下排 M：四根斜骨頭 / \ / \，頂部兩兩相接成 M 的兩個峰頂
     s+=bambooStick(18,53,42,14,G,22);
     s+=bambooStick(39,53,42,14,G,-22);
     s+=bambooStick(61,53,42,14,G,22);
