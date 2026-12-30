@@ -1041,16 +1041,26 @@ window.addEventListener('resize',syncAppHeight);
 window.addEventListener('orientationchange',()=>setTimeout(syncAppHeight,300));
 if(window.visualViewport) window.visualViewport.addEventListener('resize',syncAppHeight);
 $('iosHintClose').onclick=()=>{ $('iosHint').style.display='none'; };
-/* 全畫面持久化：瀏覽器規定 requestFullscreen 必須由使用者手勢觸發，
+/* 全畫面持久化（只限手機／觸控裝置，電腦不強迫）：
+   瀏覽器規定 requestFullscreen 必須由使用者手勢觸發，
    無法在結算／換局時無手勢自動重進。因此：
-   - 預設想全畫面（mj_fullscreen 未設 'off'），第一次點按畫面任何處
-     （輸入框／下拉／分享／儲存圖除外）就自動進入，不必先按全畫面按鈕。
+   - 手機／觸控裝置預設想全畫面（mj_fullscreen 未設 'off'），第一次觸控
+     點按畫面任何處（輸入框／下拉／分享／儲存圖除外）就自動進入，
+     不必先按全畫面按鈕。
+   - 電腦（滑鼠／鍵盤）不自動全畫面：點按不觸發、被退出也不自動重進；
+     想全畫面自己按選單「⛶ 全畫面」，手動按鈕在電腦上一樣可用。
    - 遊戲結束／結算／下一局都不主動退出全畫面（exitFullscreen 只在使用者
      自己按全畫面按鈕關閉時呼叫，並記住 'off'）。
    - 若系統／瀏覽器把全畫面退出（手勢滑出、切 App 回來等），下一次點按
      （含同意下一局、再開一局、開始遊戲、開桌、加入）會自動重新進入，
      不必再去選單按全畫面。 */
 let wantFullscreen=localStorage.getItem('mj_fullscreen')!=='off';
+/* 只在手機／觸控裝置自動全畫面，電腦不強迫：
+   iOS、Android 等行動 UA，或主指標是粗指標（手指）且有觸控點的裝置。
+   有觸控螢幕的筆電主指標是滑鼠（fine），不算手機，不會被自動全畫面。 */
+const isTouchMobile=isIOS
+  ||/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent)
+  ||(navigator.maxTouchPoints>0&&window.matchMedia('(pointer: coarse)').matches);
 let fsAttempting=false;
 function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen'; }
 function syncFsBtn(){
@@ -1100,14 +1110,19 @@ async function enterFullscreen(silent){
   return false;
 }
 function ensureFullscreen(){
+  if(!isTouchMobile) return; // 電腦不強迫自動全畫面，手動按鈕仍可用
   if(!wantFullscreen || inFullscreen()) return;
   if(isIOS && document.body.classList.contains('pseudo-fs')) return; // iOS 偽全畫面已開，不重複觸發
   enterFullscreen(true);
 }
-/* 第一次點按／被系統退出後下一次點按，自動（重新）進入全畫面。
-   pointerdown 先試，少數瀏覽器只認 click 的手勢，click 再補試一次；
+/* 手機／觸控裝置：第一次觸控點按／被系統退出後下一次觸控點按，
+   自動（重新）進入全畫面。電腦滑鼠／觸控筆點按不觸發。
+   pointerdown 先試，少數瀏覽器只認 click 的手勢，click 再補試一次
+   （click 沒有 pointerType，靠 isTouchMobile 把關，電腦 click 不會進來）；
    輸入名字、選設定、分享連結、儲存總結圖時不搶全畫面，避免鍵盤／分享面板被干擾。 */
 function fsAutoTap(e){
+  if(!isTouchMobile) return; // 電腦不強迫
+  if(e.pointerType && e.pointerType!=='touch') return; // 滑鼠／觸控筆不自動全畫面
   const t=e.target;
   if(t && t.closest && t.closest('input,select,textarea,a,#shotBtn,#shareLinkBtn,#fsBtn,#myHand .hand-tile,#actions button,#discardBtn')) return; // 出牌/吃碰點擊不觸發全畫面切換，避免版面跳動吃掉這一下
   ensureFullscreen();
@@ -1119,7 +1134,7 @@ document.addEventListener('fullscreenchange',()=>{
     wantFullscreen=true;
     localStorage.setItem('mj_fullscreen','on');
   }
-  // 被退出時不改 wantFullscreen：下一次點按自動重進（瀏覽器不允許無手勢重進）。
+  // 被退出時不改 wantFullscreen：手機下一次觸控點按自動重進（瀏覽器不允許無手勢重進）；電腦不自動重進。
   syncAppHeight(); syncFsBtn();
 });
 $('fsBtn').onclick=async()=>{
