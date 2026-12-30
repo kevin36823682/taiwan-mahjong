@@ -257,6 +257,43 @@
     line-height:1; padding:2px 5px; border-radius:999px; border:1.5px solid #bbf7d0;
     box-shadow:0 2px 6px #000a; pointer-events:none; z-index:2; }
   .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .45); }
+  /* 摸牌動畫：自己摸入牌由牌牆方向滑入最右邊並金框閃一下；
+     他家只讓新增的那張牌背依座位方向滑入，不顯示牌面。 */
+  .tile.hand-tile.just-drawn { position:relative; z-index:8;
+    outline:3px solid #ffcf3f; outline-offset:-2px;
+    box-shadow:0 0 18px #ffcf3f, 0 6px 12px #000a;
+    animation:drawTileIn .45s cubic-bezier(.2,.9,.25,1.15); }
+  @keyframes drawTileIn {
+    0% { transform:translate(42px,-52px) rotate(8deg) scale(.8); opacity:0; }
+    55% { transform:translate(-4px,5px) rotate(-2deg) scale(1.04); opacity:1; }
+    100% { transform:translate(0,0) rotate(0) scale(1); opacity:1; } }
+  .back.just-drawn { position:relative; z-index:4; outline:2px solid #ffcf3f;
+    box-shadow:0 0 12px #ffcf3f, 0 2px 4px #0009; }
+  .back.just-drawn.from-top { animation:drawBackTop .45s ease-out; }
+  .back.just-drawn.from-right { animation:drawBackRight .45s ease-out; }
+  .back.just-drawn.from-left { animation:drawBackLeft .45s ease-out; }
+  @keyframes drawBackTop { 0%{transform:translateY(-20px) scale(.75);opacity:0} 100%{transform:none;opacity:1} }
+  @keyframes drawBackRight { 0%{transform:translateX(20px) scale(.75);opacity:0} 100%{transform:none;opacity:1} }
+  @keyframes drawBackLeft { 0%{transform:translateX(-20px) scale(.75);opacity:0} 100%{transform:none;opacity:1} }
+  /* 每局開始擲骰：中央大骰子翻滾約0.9秒後停在伺服器實際點數，不擋操作 */
+  #diceRollOverlay { position:fixed; left:50%; top:42%; transform:translate(-50%,-50%) scale(.9);
+    z-index:65; display:none; flex-direction:column; align-items:center; gap:8px;
+    pointer-events:none; background:#000000b8; border:2px solid #ffcf3f; border-radius:20px;
+    padding:14px 22px; box-shadow:0 12px 36px #000c, 0 0 24px #ffcf3f55; }
+  #diceRollOverlay.show { display:flex; animation:diceRollPop .25s ease-out forwards; }
+  #diceRollOverlay .dice-roll-title { color:#ffe27a; font-size:clamp(17px,3vmin,24px); font-weight:900; letter-spacing:2px; }
+  #diceRollOverlay .dice { gap:10px; }
+  #diceRollOverlay .dice svg { width:clamp(48px,9vmin,72px); height:clamp(48px,9vmin,72px);
+    filter:drop-shadow(0 6px 8px #000a); }
+  #diceRollOverlay.rolling .dice svg { animation:diceTumble .16s ease-in-out infinite alternate; }
+  #diceRollOverlay.rolling .dice svg:nth-child(2) { animation-delay:.05s; }
+  #diceRollOverlay.rolling .dice svg:nth-child(3) { animation-delay:.1s; }
+  #diceRollOverlay .dice-roll-sum { color:#fff; font-size:clamp(15px,2.6vmin,21px); font-weight:900; min-height:1.2em; }
+  @keyframes diceRollPop { to { transform:translate(-50%,-50%) scale(1); } }
+  @keyframes diceTumble { from{transform:translateY(-5px) rotate(-9deg)} to{transform:translateY(5px) rotate(9deg)} }
+  @media (prefers-reduced-motion:reduce) {
+    .tile.hand-tile.just-drawn,.back.just-drawn,#diceRollOverlay.show,
+    #diceRollOverlay.rolling .dice svg { animation:none; } }
   /* 聽牌提示固定手牌正上方中央小條，不自動移動；四家棄牌池往桌心推，
      自己棄牌池在提示上方、名牌在提示下方、手牌在最下方，互不遮擋；
      依聽的張數縮放字牌。 */
@@ -674,6 +711,7 @@
     <div id="tenpaiHint"></div>
     <div id="myHand"></div>
   </div>
+  <div id="diceRollOverlay" aria-live="polite"></div>
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
   <div id="topLeftInfo">
@@ -859,8 +897,10 @@ let code=null, token=null, mySeat=-1, view=null, selectedTile=null, hoverTile=nu
 /* 檯面相同牌發光以滑鼠停留優先，沒有停留時用已選取牌（手機點選） */
 function highlightTile(){ return hoverTile!==null?hoverTile:selectedTile; }
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
-let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
+let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null, lastDiscardSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
+let prevDrawState=null, drawAnimSeat=null, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/擲骰動畫基準（重連不重播）
+let prevViewPhase='', handStartTransition=false; // 由等待室/結算進入新一局才播開局動畫
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | lively | male | deep | off
 if(!['female','lively','male','deep','off'].includes(callVoice)) callVoice='female'; // 舊設定自動退回女聲
 /* 喊牌聲音：用裝置內建中文語音（優先 zh-TW 台灣腔）調音高/語速。 */
@@ -906,7 +946,7 @@ function speak(text, queue){
     const style=CALL_VOICE_STYLES[callVoice]||CALL_VOICE_STYLES.female;
     u.lang='zh-TW'; u.rate=style.rate; u.pitch=style.pitch;
     const v=pickTtsVoice(); if(v) u.voice=v;
-    if(!queue) speechSynthesis.cancel(); // queue=true 依序排隊唸（槓→補花兩聲都唸完）
+    speechSynthesis.cancel(); // 不排隊：新喊聲立刻取消舊的、馬上唸新的（疊著來時以最新為準）
     speechSynthesis.speak(u);
   }catch(e){}
 }
@@ -1767,7 +1807,66 @@ function nameplateHTML(seat){
 function backsHTML(seat, vert){
   const g=view.game;
   if(seat===mySeat || !view.players[seat]) return '';
-  return `<div class="backs${vert?' vert':''}">`+'<div class="back"></div>'.repeat(Math.min((g.handCounts||[])[seat]||0,17))+'</div>';
+  const n=Math.min((g.handCounts||[])[seat]||0,17);
+  const rel=(seat-mySeat+4)%4;
+  const dir=rel===1?'from-right':(rel===3?'from-left':'from-top');
+  let h=`<div class="backs${vert?' vert':''}">`;
+  for(let i=0;i<n;i++)
+    h+=`<div class="back${seat===drawAnimSeat&&i===n-1?' just-drawn '+dir:''}"></div>`;
+  return h+'</div>';
+}
+/* 摸牌動畫偵測：只看公開狀態變化（輪次/牆數/各家張數/自己摸入牌），
+   他家不傳牌面。首次載入/重連只建立基準不播；同一狀態重繪不重播。 */
+function detectDrawAnimation(){
+  drawAnimSeat=null;
+  if(!view || view.phase!=='playing' || !view.game){ prevDrawState=null; return; }
+  const g=view.game;
+  const cur={hand:g.handNumber,current:g.current,phase:g.turnPhase,wall:g.wallCount,
+    counts:(g.handCounts||[]).slice(),drawn:g.current===mySeat?g.drawnTile:null,
+    melds:(g.melds||[]).map(m=>(m||[]).length)};
+  const prev=prevDrawState; prevDrawState=cur;
+  if(!prev){ // 重連/首次進入不重播；由等待室/結算開新局則莊家摸牌也播
+    if(handStartTransition && g.turnPhase==='discard' &&
+       cur.counts[g.current]===17-3*(cur.melds[g.current]||0)) drawAnimSeat=g.current;
+    return;
+  }
+  const seat=g.current;
+  const expected=17-3*(cur.melds[seat]||0); // 摸牌後待打張數
+  const wallDrew=typeof prev.wall==='number' && typeof cur.wall==='number' && cur.wall<prev.wall;
+  const countDrew=(cur.counts[seat]||0)>(prev.counts[seat]||0);
+  const turnDrew=prev.current!==seat || prev.hand!==cur.hand || prev.phase!=='discard';
+  const ownReplacement=seat===mySeat && cur.drawn!==null && prev.current===seat &&
+    prev.phase==='discard' && wallDrew && prev.drawn!==cur.drawn;
+  if(g.turnPhase==='discard' && cur.counts[seat]===expected &&
+     (countDrew || ownReplacement || (turnDrew && wallDrew)))
+    drawAnimSeat=seat;
+}
+/* 每局開始擲骰動畫：新一局（handNumber 改變或由等待/結算進入 playing）
+   中央三顆大骰子翻滾，約0.9秒停在伺服器實際點數並顯示總和；
+   首次載入/重連只建立基準，不重播。動畫不擋操作、不影響出牌倒數。 */
+function maybeDiceRollAnimation(){
+  if(!view || view.phase!=='playing' || !view.game) return;
+  const g=view.game;
+  if(!g.dice || g.dice.length!==3) return;
+  const key=(g.grabId||'')+'-'+g.handNumber+'-'+g.dice.join(',');
+  if(!lastDiceRollKey && !handStartTransition){ lastDiceRollKey=key; return; } // 重連基準
+  if(key===lastDiceRollKey && !handStartTransition) return;
+  lastDiceRollKey=key;
+  const box=$('diceRollOverlay'); if(!box) return;
+  diceRollTimers.forEach(t=>{ clearInterval(t); clearTimeout(t); }); diceRollTimers=[];
+  const finalDice=g.dice.slice(), sum=finalDice.reduce((a,b)=>a+b,0);
+  const dealerName=view.players[g.dealer]?view.players[g.dealer].name:'莊家';
+  const paint=(dice,rolling)=>{
+    box.className='show'+(rolling?' rolling':'');
+    box.innerHTML=`<div class="dice-roll-title">${escapeHtml(dealerName)} 擲骰</div>`+
+      `<span class="dice" role="img" aria-label="骰子 ${dice.join('、')}">${dice.map(diceSVG).join('')}</span>`+
+      `<div class="dice-roll-sum">${rolling?'':('總和 '+sum)}</div>`;
+  };
+  paint([1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)],true);
+  const iv=setInterval(()=>paint([1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)],true),90);
+  diceRollTimers.push(iv);
+  diceRollTimers.push(setTimeout(()=>{ clearInterval(iv); paint(finalDice,false); },750));
+  diceRollTimers.push(setTimeout(()=>{ box.className=''; box.innerHTML=''; },1650));
 }
 function meldTilesHTML(m){
   // 選中要打的牌時，檯面上吃/碰/槓副露裡相同的牌也亮框（同棄牌池）
@@ -1908,10 +2007,13 @@ function diceSVG(d){
 
 function render(){
   if(!view) return;
+  handStartTransition=!!prevViewPhase && prevViewPhase!=='playing' && view.phase==='playing';
+  prevViewPhase=view.phase;
   const g=view.game;
   if(view.phase==='lobby' || !g){ renderLobby(); return; }
   $('overlay').style.display = (view.phase==='handEnd'||view.phase==='gameEnd') ? 'flex':'none';
   if(view.phase==='handEnd'||view.phase==='gameEnd') renderResult();
+  detectDrawAnimation();
   const right=(mySeat+1)%4, top=(mySeat+2)%4, left=(mySeat+3)%4;
   $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false);
   $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true);
@@ -1943,7 +2045,7 @@ function render(){
     (forbidden.includes(t)?' forbidden-tile':'')+
     (tenpaiDiscards.has(t)?' tenpai-discard':'');
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
-    (drawn!==null?tileEl(drawn,'hand-tile drawn'+tileCls(drawn)):'');
+    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(drawAnimSeat===mySeat?' just-drawn':'')+tileCls(drawn)):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     // 電腦版：滑鼠/觸控筆停留在手牌上就讓棄牌池與副露相同牌發光，
     // 不必先點選（單擊仍直接出牌）；移開恢復已選取牌的亮框。
@@ -2009,6 +2111,7 @@ function render(){
     ? `<span class="dice" role="img" aria-label="骰子 ${g.dice.join('、')}">${g.dice.map(diceSVG).join('')}</span>` : '')+
     `<span class="dice-round">${diceRound}</span>`;
   $('diceInfo').style.display='flex';
+  maybeDiceRollAnimation();
   $('log').textContent='';
   updateTimerBadge();
   // 抓位結果：開局顯示約 5 秒（座位整場固定，東家莊；門風另由骰子決定）
@@ -2024,10 +2127,10 @@ function render(){
   renderActions();
   // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
   // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
-  // 槓後補花兩筆事件排隊依序唸，不互相蓋掉；喊牌關時 speak 自動跳過）
+  // 新喊聲取消舊的立刻唸；喊牌關時 speak 自動跳過）
   const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
   if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
-  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text,true); }
+  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text); }
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
     if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
@@ -2046,11 +2149,15 @@ function render(){
       mijiBannerTimer=setTimeout(()=>b.classList.remove('show'),3200);
     }
   }
-  if(g.lastDiscard){
+  // 棄牌牌名依伺服器 discardEvents 序號唸最新一張：不排隊，新牌名立刻蓋掉舊喊聲；
+  // 咪機宣告接著唸「咪機」蓋掉牌名。舊伺服器無事件時退回 lastDiscard。
+  const discardEvts=Array.isArray(g.discardEvents)?g.discardEvents:null;
+  if(discardEvts){
+    if(lastDiscardSeq===null) lastDiscardSeq=discardEvts.length?discardEvts[discardEvts.length-1].seq:0; // 重連不重播
+    else for(const ev of discardEvts) if(ev.seq>lastDiscardSeq){ lastDiscardSeq=ev.seq; speak(TILE_NAMES[ev.tile]); beep(440,.07,'triangle'); }
+  } else if(g.lastDiscard && !g.lastDiscard.kongRob){
     const key=g.handNumber+'-'+(g.discards||[]).flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
-    if(key!==lastSpokenKey){ lastSpokenKey=key;
-      if(!mijiJustDeclared) speak(TILE_NAMES[g.lastDiscard.tile]); // 咪機喊聲優先，不被牌名蓋掉
-      beep(440,.07,'triangle'); }
+    if(key!==lastSpokenKey){ lastSpokenKey=key; speak(TILE_NAMES[g.lastDiscard.tile]); beep(440,.07,'triangle'); }
   }
   if(mijiJustDeclared) speak('咪機');
 }
