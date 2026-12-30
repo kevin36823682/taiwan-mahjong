@@ -1400,6 +1400,13 @@ function applyHandStats(records, roomCode, st, ownSeat){
   const key=[roomCode||'', st.id||('hand'+st.handNumber),
     (st.scores||[]).join('/')].join('|');
   const isNew=!records.seen.includes(key);
+  // 已封存且金額相同就不再重寫（避免清除戰績後被最終結算重送建回）；
+  // 金額不同（停在上一局）則繼續往下覆蓋成最終金額。
+  if(st.gameEnd && !isNew){
+    const done=records.games.find(g=>sameRecordCard(g,card));
+    if(done && JSON.stringify(done.players)===JSON.stringify(card.players) &&
+       done.ownSeat===card.ownSeat) return false;
+  }
   if(isNew){
     records.seen.push(key);
     if(records.seen.length>1000) records.seen=records.seen.slice(-1000);
@@ -1423,12 +1430,22 @@ function applyHandStats(records, roomCode, st, ownSeat){
   return isNew;
 }
 function recordHandResult(v){
-  if(!v || (v.phase!=='handEnd' && v.phase!=='gameEnd')) return;
-  const st=v.game && v.game.result && v.game.result.stats;
-  if(!st) return;
+  if(!v) return;
   const records=loadRecords();
-  applyHandStats(records, v.code, st, (typeof v.mySeat==='number'?v.mySeat:mySeat));
-  saveRecords(records);
+  let changed=false;
+  // 先同步上一場最終結算（錯過 gameEnd 輪詢/桌主已重開也補得回來），
+  // 再處理本局結算；順序不可反，否則新場進行中卡會先封存舊場舊金額。
+  const fin=v.lastFinalStats;
+  if(fin && fin.gameEnd){
+    applyHandStats(records, v.code, fin,
+      (typeof fin.ownSeat==='number' && fin.ownSeat>=0)?fin.ownSeat:v.mySeat);
+    changed=true;
+  }
+  if(v.phase==='handEnd' || v.phase==='gameEnd'){
+    const st=v.game && v.game.result && v.game.result.stats;
+    if(st){ applyHandStats(records, v.code, st, (typeof v.mySeat==='number'?v.mySeat:mySeat)); changed=true; }
+  }
+  if(changed) saveRecords(records);
 }
 /* 進行中牌局即時同步成最新一張卡：四家名稱+目前金額，日期時間只在金額變時更新 */
 function syncSameTable(v){
