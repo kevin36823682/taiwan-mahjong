@@ -722,24 +722,25 @@ function tangyuanFace(cx,cy,r,color){ // 每顆筒子＝湯圓臉：頭頂小小
 }
 function dotsSVG(n){
   const B='#1d4f9e', G='#178a4c', R='#c62f2f';
-  if(n===1) return tangyuanFace(50,50,34,B);
-  // [x, y, 顏色]，傳統排法與配色；六筒大圓上綠下紅，八筒小圓全藍，差異明顯
+  if(n===1) return tangyuanFace(50,53,37,B);
+  // [x, y, 顏色]，傳統排法與配色；圈圈放大約兩成，位置微調避免耳朵/圓圈超出牌面
+  // 六筒大圓上綠下紅，八筒小圓全藍，差異明顯
   const layouts={
-    2:{r:15, pos:[[50,26,B],[50,74,G]]},
-    3:{r:13.5, pos:[[25,20,B],[50,50,R],[75,80,G]]},
-    4:{r:14, pos:[[29,27,B],[71,27,G],[29,73,G],[71,73,B]]},
-    5:{r:12.5, pos:[[28,24,B],[72,24,G],[50,50,R],[28,76,G],[72,76,B]]},
-    6:{r:11.5, pos:[[30,18,G],[70,18,G],[30,50,R],[70,50,R],[30,82,R],[70,82,R]]},
-    7:{r:8.5,pos:[[18,11,G],[50,25,G],[82,39,G],[30,66,B],[70,66,R],[30,88,R],[70,88,B]]},
-    8:{r:8.5,pos:[[31,13,B],[69,13,B],[31,38,B],[69,38,B],[31,62,B],[69,62,B],[31,87,B],[69,87,B]]},
-    9:{r:9.5, pos:[[23,18,B],[50,18,B],[77,18,B],[23,50,G],[50,50,G],[77,50,G],[23,82,R],[50,82,R],[77,82,R]]}};
+    2:{r:18, pos:[[50,27,B],[50,73,G]]},
+    3:{r:16, pos:[[24,22,B],[50,50,R],[76,78,G]]},
+    4:{r:16.5, pos:[[28,28,B],[72,28,G],[28,72,G],[72,72,B]]},
+    5:{r:14.5, pos:[[27,25,B],[73,25,G],[50,50,R],[27,75,G],[73,75,B]]},
+    6:{r:13.5, pos:[[29,19,G],[71,19,G],[29,50,R],[71,50,R],[29,81,R],[71,81,R]]},
+    7:{r:9.8,pos:[[17,14,G],[50,27,G],[83,40,G],[29,65.5,B],[71,65.5,R],[29,85.5,R],[71,85.5,B]]},
+    8:{r:10,pos:[[30,14,B],[70,14,B],[30,37.5,B],[70,37.5,B],[30,61,B],[70,61,B],[30,84.5,B],[70,84.5,B]]},
+    9:{r:11, pos:[[22,19,B],[50,19,B],[78,19,B],[22,50,G],[50,50,G],[78,50,G],[22,81,R],[50,81,R],[78,81,R]]}};
   const {r,pos}=layouts[n];
   return pos.map(p=>tangyuanFace(p[0],p[1],r,p[2])).join('');
 }
 function bambooStick(x,y,h,w,color,rot){
-  // 狗骨頭條（清晰版）：骨頭放大、深棕粗外框、金黃填色，中央大色點保留綠／藍／紅區別
+  // 狗骨頭條（瘦身清晰版）：骨身與兩端收窄，深棕外框、金黃填色與中央大色點保留，根數仍一眼可數
   const tr=rot?` transform="rotate(${rot} ${x} ${y+h/2})"`:'';
-  const r=w*0.32, dx=w*0.24, sw=w*0.48;
+  const r=w*0.26, dx=w*0.17, sw=w*0.34;
   const top=y+r*0.80, bot=y+h-r*0.80;
   // 先畫放大深色層當外框，再疊正常填色層，內部接縫不留線，輪廓一眼看清
   const layer=(o,fill)=>`<circle cx="${(x-dx).toFixed(1)}" cy="${top.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
@@ -747,7 +748,7 @@ function bambooStick(x,y,h,w,color,rot){
     `<circle cx="${(x-dx).toFixed(1)}" cy="${bot.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
     `<circle cx="${(x+dx).toFixed(1)}" cy="${bot.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
     `<rect x="${(x-sw/2-o).toFixed(1)}" y="${(top-o).toFixed(1)}" width="${(sw+2*o).toFixed(1)}" height="${(bot-top+2*o).toFixed(1)}" fill="${fill}"/>`;
-  return `<g${tr}>`+layer(2.6,'#5d2f0d')+layer(0,'#ffd968')+
+  return `<g${tr}>`+layer(2.2,'#5d2f0d')+layer(0,'#ffd968')+
     `<circle cx="${x}" cy="${(y+h/2).toFixed(1)}" r="${Math.max(3.4,w*0.21).toFixed(1)}" fill="${color}" stroke="#ffffff" stroke-width="1.8"/></g>`;
 }
 function bambooSVG(n){
