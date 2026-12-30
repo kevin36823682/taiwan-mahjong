@@ -1050,7 +1050,16 @@ $('fsBtn').onclick=async()=>{
 let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
 function syncTenpaiBtn(){ $('tenpaiBtn').textContent=tenpaiHintOn?'👂 聽牌提示開':'👂 聽牌提示關'; }
 function waitTaiHtml(w){ if(w.tai===undefined) return '';
-  return `<span class="remain">${w.tai}台${w.taiSelf!==undefined&&w.taiSelf!==w.tai?'（自摸'+w.taiSelf+'台）':''}</span>`; }
+  // 台數依情境動態顯示，只顯示一種：自己回合（摸牌待打）顯示自摸台；
+  // 其他時候顯示放槍台，放槍者是莊家時用莊家放槍台（含連莊），閒家用一般放槍台。
+  // 宣告階段以實際打牌者為準；別人出牌階段以目前出牌者為準。
+  const g=view&&view.game; let tai=w.tai;
+  if(g && g.current===mySeat && g.turnPhase==='discard') tai=w.taiSelf??tai;
+  else if(g){
+    const discarder=(g.turnPhase==='claims' && g.lastDiscard)?g.lastDiscard.from:g.current;
+    if(discarder===g.dealer && mySeat!==g.dealer) tai=w.taiRonDealer??tai;
+  }
+  return `<span class="remain">${tai}台</span>`; }
 function tenpaiHintSizeClass(count){ return count>=6?'waits-many waits-6':count>=5?'waits-many':count>=3?'waits-3':''; }
 $('tenpaiBtn').onclick=()=>{ tenpaiHintOn=!tenpaiHintOn;
   localStorage.setItem('mj_tenpai_hint',tenpaiHintOn?'on':'off'); syncTenpaiBtn(); render(); };
@@ -1133,7 +1142,7 @@ const RULES_HTML=`
   </ul>
   <h3>其他</h3>
   <ul>
-    <li>聽牌提示可在「☰ 設定」開關：點選要打的牌就跳出打這張會聽哪幾張、估計剩餘張數與胡該張的台數（放槍台數，自摸不同時另標自摸台數；打了未聽牌不顯示），打了會聽牌的牌上方有小「聽」標記，點選才顯示明細；即使已聽牌提示正顯示，選牌後也改顯示選中那張的結果。提示固定在手牌正上方中央小條，四家棄牌池往桌心推一點，自己棄牌池在提示上方、名牌在提示下方，不擋自己棄牌、名牌與手牌，依聽的張數縮放字牌。只計算自己手牌。</li>
+    <li>聽牌提示可在「☰ 設定」開關：點選要打的牌就跳出打這張會聽哪幾張、估計剩餘張數與胡該張的台數（台數依情境只顯示一種：自己回合摸牌時顯示自摸台數，別人打牌時顯示該放槍者的台數，莊家放槍含莊家／連莊台、閒家放槍為一般放槍台；打了未聽牌不顯示），打了會聽牌的牌上方有小「聽」標記，點選才顯示明細；即使已聽牌提示正顯示，選牌後也改顯示選中那張的結果。提示固定在手牌正上方中央小條，四家棄牌池往桌心推一點，自己棄牌池在提示上方、名牌在提示下方，不擋自己棄牌、名牌與手牌，依聽的張數縮放字牌。只計算自己手牌。</li>
     <li>選中手牌時，四家棄牌池與吃/碰/槓副露裡相同的牌會綠框亮起，方便看現物；再點一次取消選取或打出後亮框清除。</li>
     <li>洗牌、抓位與骰子使用加密亂數；電腦只用自己的手牌判斷。</li>
   </ul>`;
@@ -2249,9 +2258,11 @@ function renderResult(){
     h+='<div class="summary-shot"><img id="summaryShotImg" alt="牌局總結圖預覽">'+
        '<div class="hint">總結圖已自動產生，點下方按鈕儲存或分享（手機也可長按圖片儲存）</div></div>'+
        '<button id="shotBtn" class="secondary">📸 儲存／分享總結圖</button>';
-    h+= mySeat===view.hostSeat
-      ? '<button id="againBtn">再開一局（重新抓位）</button>'
-      : '<div class="hint">等待桌主決定是否再開…</div>';
+    h+='<div style="display:flex;gap:10px;flex-wrap:wrap">'+
+      (mySeat===view.hostSeat
+        ? '<button id="againBtn" style="flex:1">再開一局（重新抓位）</button>'
+        : '<div class="hint" style="flex:1;align-self:center">等待桌主決定是否再開…</div>')+
+      '<button id="homeBtn" class="secondary" style="flex:1">🏠 回到首頁</button></div>';
   } else {
     // 第一階段：本局/最後一局胡牌（或流局）結算；最後一局不先顯示累計金額
     h='<h2 style="margin:0;text-align:center">'+(isGameEnd?'最後一局結算':'本局結算')+'</h2>';
@@ -2296,6 +2307,12 @@ function renderResult(){
   const nb=$('readyBtn'); if(nb&&!nb.disabled) nb.onclick=()=>act({type:'readyNextHand'});
   const sb=$('summaryBtn'); if(sb) sb.onclick=()=>act({type:'viewSummary'});
   const shot=$('shotBtn'); if(shot){ shot.onclick=saveSummaryShot; ensureSummaryShot(); }
+  const hb=$('homeBtn'); if(hb) hb.onclick=async()=>{
+    await leaveVoice();
+    try{ await api('/api/action',{code,token,type:'leave'}); }catch(e){}
+    localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
+    location.reload();
+  };
   const ab=$('againBtn'); if(ab) ab.onclick=async()=>{
     try{ const d=await api('/api/start',{code,token,settings:settingsFromUI()}); lastHash=''; applyView(d.view); }
     catch(e){ alert(e.message); }
