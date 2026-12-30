@@ -852,7 +852,7 @@ function beep(freq,dur,type){
     o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+(dur||.12));
   }catch(e){}
 }
-function speak(text){
+function speak(text, queue){
   if(callVoice==='off') return;
   if(!window.speechSynthesis) return;
   try{
@@ -860,7 +860,8 @@ function speak(text){
     const style=CALL_VOICE_STYLES[callVoice]||CALL_VOICE_STYLES.female;
     u.lang='zh-TW'; u.rate=style.rate; u.pitch=style.pitch;
     const v=pickTtsVoice(); if(v) u.voice=v;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    if(!queue) speechSynthesis.cancel(); // queue=true 依序排隊唸（槓→補花兩聲都唸完）
+    speechSynthesis.speak(u);
   }catch(e){}
 }
 async function api(path, body){
@@ -1856,13 +1857,12 @@ function render(){
     setTimeout(()=>{ b.style.display='none'; },5000);
   }
   renderActions();
-  // 喊牌：伺服器 callEvent 序號觸發（吃/碰/槓，含自己與他家；明槓/補槓/暗槓統一喊「槓」；
-  // 補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷）
-  if(!g.callEvent && lastCallSeq===null) lastCallSeq=0;
-  if(g.callEvent){
-    if(lastCallSeq===null) lastCallSeq=g.callEvent.seq;
-    else if(g.callEvent.seq!==lastCallSeq){ lastCallSeq=g.callEvent.seq; speak(g.callEvent.text); }
-  }
+  // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
+  // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
+  // 槓後補花兩筆事件排隊依序唸，不互相蓋掉；喊牌關時 speak 自動跳過）
+  const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
+  if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
+  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text,true); }
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
     if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
