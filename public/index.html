@@ -257,6 +257,10 @@
     line-height:1; padding:2px 5px; border-radius:999px; border:1.5px solid #bbf7d0;
     box-shadow:0 2px 6px #000a; pointer-events:none; z-index:2; }
   .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .45); }
+  /* 摸牌位置常駐預留：沒摸牌時留一個同寬隱形空位，摸入牌直接填進去，
+     手牌整排位置固定，不因摸牌多一張就往左移。 */
+  .hand-slot { width:var(--handW); height:var(--handH); flex:none;
+    margin-left:calc(var(--handW) * .45); visibility:hidden; pointer-events:none; }
   /* 摸牌動畫：自己摸入牌由牌牆方向滑入最右邊並金框閃一下；
      他家只讓新增的那張牌背依座位方向滑入，不顯示牌面。 */
   .tile.hand-tile.just-drawn { position:relative; z-index:8;
@@ -301,7 +305,8 @@
   @keyframes diceTumble { from{transform:translateY(-5px) rotate(-9deg)} to{transform:translateY(5px) rotate(9deg)} }
   /* 開局動畫（純視覺）：骰子→開門位置→四張一輪發到各家→莊家多摸→補花。
      overlay 不擋操作（pointer-events:none），宣告/出牌面板 z-index 較高在它之上；
-     動畫期間真手牌/牌背/花牌先隱藏，結束或按跳過才一次顯示，伺服器狀態不變。 */
+     動畫期間真手牌/牌背/花牌先隱藏；自己每抓四張落到手邊就翻開累積顯示
+     （伺服器只送本人牌面），他家全程牌背；結束或跳過顯示真手牌。 */
   #openingOverlay { position:fixed; inset:0; z-index:29; display:none; pointer-events:none; }
   #openingOverlay.show { display:block; }
   #openingOverlay .opening-title { position:absolute; left:50%; top:34%; transform:translate(-50%,-50%);
@@ -324,6 +329,14 @@
   #openingOverlay .deal-batch .mini-back { width:16px; height:23px; border-radius:3px;
     background:linear-gradient(160deg,#7db4f2,#2b5ea8 60%,#173d73); border:1.5px solid #d7e9ff; }
   #openingOverlay .deal-batch .tile { width:26px; height:37px; }
+  /* 自己每抓四張就翻開：落到手邊後累積在畫面下方（他家仍是牌背） */
+  #openingOverlay .opening-reveal { position:absolute; left:50%; bottom:calc(1dvh + var(--sab));
+    transform:translateX(-50%); display:flex; gap:2px; align-items:flex-end;
+    max-width:98dvw; }
+  #openingOverlay .opening-reveal .tile { width:min(5.2dvw,42px); height:calc(min(5.2dvw,42px)*1.45); }
+  #openingOverlay .opening-reveal .tile.just-revealed { outline:3px solid #ffcf3f;
+    outline-offset:-2px; box-shadow:0 0 16px #ffcf3f; }
+  #openingOverlay .opening-reveal .reveal-gap { width:min(2.6dvw,18px); flex:none; }
   #openingOverlay .deal-count { position:absolute; transform:translate(-50%,-50%);
     background:#000000c4; color:#ffe27a; border:1.5px solid #ffcf3f; border-radius:999px;
     padding:2px 10px; font-size:clamp(13px,2.2vmin,18px); font-weight:900; white-space:nowrap; }
@@ -371,6 +384,7 @@
     :root { --handW: min(calc((100dvw - var(--sal) - var(--sar) - 28px) / 17.35), 11.4dvh); }
     #myHand { gap:1px; }
     .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .35); }
+    .hand-slot { margin-left:calc(var(--handW) * .35); }
     /* 小手機（740x360）棄牌池下緣不碰聽牌提示頂緣 */
     #poolBottom { bottom:calc(var(--handH) + 18.6vmin); }
     .tile.pool-tile { width:5.5vmin; height:7.85vmin; }
@@ -1950,8 +1964,10 @@ function detectDrawAnimation(){
   }
 }
 /* 開局動畫（純視覺，伺服器狀態不變）：先骰骰子停在實際點數→標出開門家牌牆
-   與右數墩位置→四張一輪依莊家起順序發到各家手裡（共四輪16張，牌背飛入，
-   各家累計張數）→莊家多摸一張→各家補花（花牌飛入）→顯示真手牌。
+   與右數墩位置→四張一輪依莊家起順序發到各家手裡（共四輪16張；自己那疊
+   牌面飛入、落到手邊就翻開累積在下方，他家牌背飛入、只顯示累計張數）
+   →莊家多摸一張（自己是莊家翻開）→各家補花（花牌飛入，自己補進的牌
+   同步換進已翻開手牌）→顯示真手牌。
    首次載入/重連只建立基準不重播；可按跳過；宣告/出牌面板在動畫之上不被擋；
    系統減少動態時不播。 */
 function endOpeningAnimation(){
@@ -1990,7 +2006,7 @@ function maybeDiceRollAnimation(){
     :posFor((relOf(g.opening.seat)+3)%4,17);
   const counts=[0,0,0,0];
   box.className='show rolling';
-  box.innerHTML='<div class="opening-title"></div>'+
+  box.innerHTML='<div class="opening-title"></div><div class="opening-reveal"></div>'+
     [0,1,2,3].map(r=>`<div class="deal-count" data-rel="${r}" style="left:${seatPos[r][0]}%;top:${seatPos[r][1]}%;display:none"></div>`).join('')+
     '<button id="openingSkipBtn" class="secondary" type="button">跳過動畫 ⏭</button>';
   const title=box.querySelector('.opening-title');
@@ -2027,14 +2043,34 @@ function maybeDiceRollAnimation(){
     if(chip){ chip.style.display='block';
       chip.textContent=view.players[seat].name+' '+counts[seat]+'張'; }
   };
-  // 四張一輪：莊家起依序，每家一疊四張牌背，共四輪
+  // 自己翻開的手牌：每批四張落到手邊就加入（依抓牌順序，批與批之間留空隙），
+  // 補花時把花換成補進的牌；他家不翻、只有牌背與張數。
+  const myDeal=g.myOpeningDeal||{batches:[],extra:null,replacements:[]};
+  const revealed=[]; // {tile, gapBefore}
+  const revealBox=box.querySelector('.opening-reveal');
+  const paintReveal=(freshFrom)=>{
+    if(!revealBox) return;
+    revealBox.innerHTML=revealed.map((r,i)=>
+      (r.gapBefore&&i?'<div class="reveal-gap"></div>':'')+
+      tileEl(r.tile,'',i>=freshFrom?' just-revealed':'')).join('');
+  };
+  const revealBatch=(tiles)=>{
+    const from=revealed.length;
+    tiles.forEach((t,i)=>revealed.push({tile:t,gapBefore:i===0&&from>0}));
+    paintReveal(from);
+    later(650,()=>paintReveal(revealed.length)); // 金框閃一下後恢復
+  };
+  // 四張一輪：莊家起依序，每家一疊四張（自己牌面、他家牌背），共四輪
   const dealStart=1250, step=140;
   for(let round=0;round<4;round++) for(let k=0;k<4;k++){
     const seat=(g.dealer+k)%4, at=dealStart+(round*4+k)*step;
     later(at,()=>{
       if(round===0 && k===0) title.innerHTML='發牌中…';
-      flyBatch(seat,'<div class="mini-back"></div>'.repeat(4),380,()=>{
-        counts[seat]+=4; showCount(seat); });
+      const ownBatch=seat===mySeat?(myDeal.batches[round]||[]):null;
+      flyBatch(seat,ownBatch?ownBatch.map(t=>tileEl(t,'')).join('')
+        :'<div class="mini-back"></div>'.repeat(4),380,()=>{
+        counts[seat]+=4; showCount(seat);
+        if(ownBatch) revealBatch(ownBatch); });
       tileStackSound(4, seat===mySeat?.45:.3); // 一疊四張抓到手邊
     });
   }
@@ -2042,8 +2078,10 @@ function maybeDiceRollAnimation(){
   // 莊家多摸一張
   later(dealtAt+60,()=>{
     title.innerHTML=`莊家 ${escapeHtml(dealerName)} 多摸一張`;
-    flyBatch(g.dealer,'<div class="mini-back"></div>',380,()=>{
-      counts[g.dealer]+=1; showCount(g.dealer); });
+    const ownExtra=g.dealer===mySeat&&myDeal.extra!==null&&myDeal.extra!==undefined;
+    flyBatch(g.dealer,ownExtra?tileEl(myDeal.extra,''):'<div class="mini-back"></div>',380,()=>{
+      counts[g.dealer]+=1; showCount(g.dealer);
+      if(ownExtra) revealBatch([myDeal.extra]); });
     tileClack(0,.5,1.1);
   });
   // 補花：莊家先、依序各家，每張花停 1 秒逐張從牌尾飛入並喊「補花」
@@ -2052,6 +2090,7 @@ function maybeDiceRollAnimation(){
   [0,1,2,3].map(k=>(g.dealer+k)%4).forEach(seat=>{
     ((g.flowers||[])[seat]||[]).forEach(t=>flowerList.push({seat,tile:t}));
   });
+  let myReplIdx=0; // 自己補花換牌依序對應 flowerList 中自己的花
   const flowerSeats=[...new Set(flowerList.map(f=>f.seat))];
   const flowerAt=dealtAt+520;
   if(flowerList.length){
@@ -2061,6 +2100,12 @@ function maybeDiceRollAnimation(){
         title.innerHTML='補花（牌尾補牌）';
         flyBatch(f.seat,tileEl(f.tile,''),420,null,tailPos);
         tileStackSound(1,.32);
+        if(f.seat===mySeat){ // 自己補進的牌換進已翻開手牌（花離開手牌）
+          const r=(myDeal.replacements||[])[myReplIdx++];
+          if(r){ const at=revealed.findIndex(x=>x.tile===r.flower);
+            if(at>=0){ revealed[at]={tile:r.replacement,gapBefore:revealed[at].gapBefore};
+              paintReveal(at); later(650,()=>paintReveal(revealed.length)); } }
+        }
       });
     });
   }
@@ -2253,8 +2298,13 @@ function render(){
   const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+(hoverTile===t?' hovered':'')+
     (forbidden.includes(t)?' forbidden-tile':'')+
     (tenpaiDiscards.has(t)?' tenpai-discard':'');
+  // 摸牌空位常駐預留（隱形同寬）：待摸張數（16-3*副露）時先留空位，
+  // 摸牌前後手牌整排不移動，摸入牌填入最右空位；吃碰後待打張數不留空位，
+  // 總格數恆為 17-3*副露。結算/等待（手牌空）不留。
+  const waitingCount=16-3*(((g.melds||[])[mySeat]||[]).length);
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
-    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn)):'');
+    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn))
+      :(hand.length===waitingCount?'<div class="hand-slot" aria-hidden="true"></div>':''));
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     // 電腦版：滑鼠/觸控筆停留在手牌上就讓棄牌池與副露相同牌發光，
     // 不必先點選（單擊仍直接出牌）；移開恢復已選取牌的亮框。
