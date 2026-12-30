@@ -500,7 +500,7 @@ function seatOf(room, token) {
 const OFFLINE_AFTER_MS = 3000;
 function touchPlayer(room, seat, now = Date.now()) {
   const p = room && room.players[seat];
-  if (p && !p.bot) { p.lastSeen = now; p.explicitOffline = false; }
+  if (p && !p.bot) { p.lastSeen = now; p.explicitOffline = false; p.offlineSince = null; }
   return p;
 }
 function setPlayerPresence(room, seat, online, seq, now = Date.now()) {
@@ -509,8 +509,8 @@ function setPlayerPresence(room, seat, online, seq, now = Date.now()) {
   // seq 防競態：快速滑出又滑回時，遲到的舊 offline beacon 不能蓋掉新的 online
   if (typeof seq === 'number' && typeof p.presenceSeq === 'number' && seq < p.presenceSeq) return p;
   if (typeof seq === 'number') p.presenceSeq = seq;
-  if (online) { p.lastSeen = now; p.explicitOffline = false; }
-  else p.explicitOffline = true;
+  if (online) { p.lastSeen = now; p.explicitOffline = false; p.offlineSince = null; }
+  else { p.explicitOffline = true; if (!p.offlineSince) p.offlineSince = now; }
   return p;
 }
 function isPlayerOnline(p, now = Date.now()) {
@@ -519,17 +519,46 @@ function isPlayerOnline(p, now = Date.now()) {
   if (p.explicitOffline) return false; // 背景/滑掉立即斷線，直到下次輪詢/action
   return typeof p.lastSeen === 'number' && now - p.lastSeen <= OFFLINE_AFTER_MS;
 }
+/* 整桌沒真人就關房：最後一位真人按離開（全變電腦/空位）立即刪除；
+   真人還在座位上但全員斷線時，給 5 分鐘重連寬限（單純斷線/切 App/重新整理不會
+   立刻整桌消失），逾時仍無人回來就刪除，首頁統計不再算這桌。
+   解散中的房間保留給玩家看通知，但不計入統計。 */
+const EMPTY_ROOM_GRACE_MS = 5 * 60 * 1000;
+function humanOfflineSince(p) {
+  if (p.explicitOffline) return typeof p.offlineSince === 'number' ? p.offlineSince : null;
+  if (typeof p.lastSeen === 'number') return p.lastSeen + OFFLINE_AFTER_MS;
+  return null;
+}
+function cleanupEmptyRooms(now = Date.now()) {
+  let removed = 0;
+  for (const [code, room] of [...rooms]) {
+    const humans = room.players.filter(p => p && !p.bot);
+    if (!humans.length) { rooms.delete(code); removed++; continue; }
+    if (humans.some(p => isPlayerOnline(p, now))) continue;
+    // 房間變空的時刻 = 最後一位真人斷線的時刻
+    const sinceList = humans.map(humanOfflineSince);
+    if (sinceList.some(v => v === null)) {
+      if (!room._emptySince) room._emptySince = now;
+      if (now - room._emptySince >= EMPTY_ROOM_GRACE_MS) { rooms.delete(code); removed++; }
+      continue;
+    }
+    if (now - Math.max(...sinceList) >= EMPTY_ROOM_GRACE_MS) { rooms.delete(code); removed++; }
+  }
+  return removed;
+}
 /* 首頁公開統計：只回人數與桌數，不含名字/token/房號。
    線上人數只算真人（bot 不算），以 lastSeen／explicitOffline 判斷；
    遊戲中含 playing/handEnd/gameEnd（已開局、尚未解散的桌）。 */
 function serverStats(now = Date.now()) {
+  cleanupEmptyRooms(now);
   let onlinePlayers = 0, waitingRooms = 0, playingRooms = 0;
   for (const room of rooms.values()) {
+    if (room.phase === 'dissolved') continue;
     if (room.phase === 'lobby') waitingRooms++; else playingRooms++;
     for (const p of room.players)
       if (p && !p.bot && isPlayerOnline(p, now)) onlinePlayers++;
   }
-  return { onlinePlayers, totalRooms: rooms.size, waitingRooms, playingRooms };
+  return { onlinePlayers, totalRooms: waitingRooms + playingRooms, waitingRooms, playingRooms };
 }
 function log(room, msg) {
   room.log.push(msg);
@@ -1286,6 +1315,7 @@ function maybeBotAct(room) {
    正常 BOT_DELAY 約 1 秒，4 秒未動視為計時器遺失/例外，重新執行。 */
 function watchdogTick() {
   const now = Date.now();
+  cleanupEmptyRooms(now);
   for (const room of rooms.values()) {
     const g = room.game;
     if (!g) continue;
@@ -1515,6 +1545,12 @@ function playerView(room, seat, now = Date.now()) {
       if (chosenMax <= myMax)
         view.game.myClaims = { acts: g.claims[seat].acts, combos: g.claims[seat].combos, tile: g.lastDiscard.tile };
     }
+    // 倒數只給要做決定的人看：出牌只給出牌者，吃碰只給有宣告面板的人；其他人不送 deadline
+    if (view.game.timer) {
+      const t = view.game.timer;
+      const mine = t.kind === 'claims' ? !!view.game.myClaims : t.seat === seat;
+      if (!mine) view.game.timer = null;
+    }
     if (seat >= 0 && seat === g.current && g.turnPhase === 'discard' && room.phase === 'playing') {
       view.game.canSelfWin = canSelfWin(room, seat);
       view.game.mySelfWinBlocked = selfWinBlocked(room, seat) &&
@@ -1561,6 +1597,7 @@ function handleAction(room, seat, body) {
     const name = room.players[seat] ? room.players[seat].name : '';
     room.players[seat] = null;
     log(room, name + ' 離開房間');
+    cleanupEmptyRooms(); // 最後一位真人離開就直接關房
     return { ok: true, left: true };
   }
   if (type === 'leave') {
@@ -1575,6 +1612,7 @@ function handleAction(room, seat, body) {
         const nh = room.players.findIndex(x => x && !x.bot);
         if (nh >= 0) room.hostSeat = nh;
       }
+      if (!room.players.some(x => x && !x.bot)) { cleanupEmptyRooms(); return { ok: true, closed: true }; }
       if (g && room.phase === 'playing') {
         if (g.turnPhase === 'claims' && g.claims && g.claims[seat] && !g.claims[seat].response)
           setTimeout(() => botClaim(room, seat), BOT_DELAY * 0.5);
@@ -1586,7 +1624,6 @@ function handleAction(room, seat, body) {
         g.nextHandReady[seat] = true;
         maybeStartNextHand(room);
       }
-      if (room.players.every(x => !x || x.bot)) setTimeout(() => rooms.delete(room.code), 60000);
     }
     return { ok: true };
   }
@@ -1749,6 +1786,7 @@ const server = http.createServer(async (req, res) => {
       if (seat === -1) return sendJson(res, { error: '身分驗證失敗，請重新加入' }, 403);
       setPlayerPresence(room, seat, body.online === true,
         typeof body.seq === 'number' ? body.seq : undefined);
+      cleanupEmptyRooms();
       return sendJson(res, { ok: true, online: isPlayerOnline(room.players[seat]) });
     }
     if (req.method === 'POST' && url.pathname === '/api/action') {
@@ -1799,4 +1837,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS };
