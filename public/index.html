@@ -291,9 +291,40 @@
   #diceRollOverlay .dice-roll-sum { color:#fff; font-size:clamp(15px,2.6vmin,21px); font-weight:900; min-height:1.2em; }
   @keyframes diceRollPop { to { transform:translate(-50%,-50%) scale(1); } }
   @keyframes diceTumble { from{transform:translateY(-5px) rotate(-9deg)} to{transform:translateY(5px) rotate(9deg)} }
+  /* 開局動畫（純視覺）：骰子→開門位置→四張一輪發到各家→莊家多摸→補花。
+     overlay 不擋操作（pointer-events:none），宣告/出牌面板 z-index 較高在它之上；
+     動畫期間真手牌/牌背/花牌先隱藏，結束或按跳過才一次顯示，伺服器狀態不變。 */
+  #openingOverlay { position:fixed; inset:0; z-index:29; display:none; pointer-events:none; }
+  #openingOverlay.show { display:block; }
+  #openingOverlay .opening-title { position:absolute; left:50%; top:34%; transform:translate(-50%,-50%);
+    background:#000000b8; border:2px solid #ffcf3f; border-radius:16px; padding:10px 20px;
+    color:#ffe27a; font-size:clamp(16px,2.8vmin,23px); font-weight:900; letter-spacing:1px;
+    text-align:center; box-shadow:0 12px 36px #000c; max-width:92dvw; }
+  #openingOverlay .opening-title .dice { gap:10px; margin-top:6px; }
+  #openingOverlay .opening-title .dice svg { width:clamp(44px,8vmin,66px); height:clamp(44px,8vmin,66px);
+    filter:drop-shadow(0 6px 8px #000a); }
+  #openingOverlay.rolling .opening-title .dice svg { animation:diceTumble .16s ease-in-out infinite alternate; }
+  #openingOverlay.rolling .opening-title .dice svg:nth-child(2) { animation-delay:.05s; }
+  #openingOverlay.rolling .opening-title .dice svg:nth-child(3) { animation-delay:.1s; }
+  #openingOverlay .opening-marker { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px;
+    border:4px solid #ffcf3f; border-radius:50%; box-shadow:0 0 22px #ffcf3f, inset 0 0 12px #ffcf3f88;
+    animation:openingPulse .45s ease-in-out infinite alternate; }
+  @keyframes openingPulse { from{transform:scale(.82)} to{transform:scale(1.18)} }
+  #openingOverlay .deal-batch { position:absolute; display:flex; gap:2px; margin:-21px 0 0 -34px;
+    transition:left .38s cubic-bezier(.25,.8,.35,1), top .38s cubic-bezier(.25,.8,.35,1), opacity .2s;
+    filter:drop-shadow(0 5px 7px #000a); }
+  #openingOverlay .deal-batch .mini-back { width:16px; height:23px; border-radius:3px;
+    background:linear-gradient(160deg,#7db4f2,#2b5ea8 60%,#173d73); border:1.5px solid #d7e9ff; }
+  #openingOverlay .deal-batch .tile { width:26px; height:37px; }
+  #openingOverlay .deal-count { position:absolute; transform:translate(-50%,-50%);
+    background:#000000c4; color:#ffe27a; border:1.5px solid #ffcf3f; border-radius:999px;
+    padding:2px 10px; font-size:clamp(13px,2.2vmin,18px); font-weight:900; white-space:nowrap; }
+  #openingSkipBtn { position:absolute; right:calc(12px + var(--sar)); bottom:calc(12px + var(--sab));
+    pointer-events:auto; z-index:31; }
+  body.opening-anim #myHand, body.opening-anim .backs, body.opening-anim .flowers { visibility:hidden; }
   @media (prefers-reduced-motion:reduce) {
     .tile.hand-tile.just-drawn,.back.just-drawn,#diceRollOverlay.show,
-    #diceRollOverlay.rolling .dice svg { animation:none; } }
+    #diceRollOverlay.rolling .dice svg,#openingOverlay .opening-marker { animation:none; } }
   /* 聽牌提示固定手牌正上方中央小條，不自動移動；四家棄牌池往桌心推，
      自己棄牌池在提示上方、名牌在提示下方、手牌在最下方，互不遮擋；
      依聽的張數縮放字牌。 */
@@ -712,6 +743,7 @@
     <div id="myHand"></div>
   </div>
   <div id="diceRollOverlay" aria-live="polite"></div>
+  <div id="openingOverlay" aria-live="polite"></div>
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
   <div id="topLeftInfo">
@@ -899,7 +931,8 @@ function highlightTile(){ return hoverTile!==null?hoverTile:selectedTile; }
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
 let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null, lastDiscardSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
-let prevDrawState=null, drawAnimSeat=null, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/擲骰動畫基準（重連不重播）
+let prevDrawState=null, drawAnimSeat=null, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/開局動畫基準（重連不重播）
+let openingAnimKey='', openingTimers=[];
 let prevViewPhase='', handStartTransition=false; // 由等待室/結算進入新一局才播開局動畫
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | lively | male | deep | off
 if(!['female','lively','male','deep','off'].includes(callVoice)) callVoice='female'; // 舊設定自動退回女聲
@@ -1841,32 +1874,108 @@ function detectDrawAnimation(){
      (countDrew || ownReplacement || (turnDrew && wallDrew)))
     drawAnimSeat=seat;
 }
-/* 每局開始擲骰動畫：新一局（handNumber 改變或由等待/結算進入 playing）
-   中央三顆大骰子翻滾，約0.9秒停在伺服器實際點數並顯示總和；
-   首次載入/重連只建立基準，不重播。動畫不擋操作、不影響出牌倒數。 */
+/* 開局動畫（純視覺，伺服器狀態不變）：先骰骰子停在實際點數→標出開門家牌牆
+   與右數墩位置→四張一輪依莊家起順序發到各家手裡（共四輪16張，牌背飛入，
+   各家累計張數）→莊家多摸一張→各家補花（花牌飛入）→顯示真手牌。
+   首次載入/重連只建立基準不重播；可按跳過；宣告/出牌面板在動畫之上不被擋；
+   系統減少動態時不播。 */
+function endOpeningAnimation(){
+  openingTimers.forEach(t=>{ clearInterval(t); clearTimeout(t); }); openingTimers=[];
+  openingAnimKey='';
+  document.body.classList.remove('opening-anim');
+  const box=$('openingOverlay'); if(box){ box.className=''; box.innerHTML=''; }
+}
 function maybeDiceRollAnimation(){
-  if(!view || view.phase!=='playing' || !view.game) return;
+  if(!view || view.phase!=='playing' || !view.game){ if(openingAnimKey) endOpeningAnimation(); return; }
   const g=view.game;
-  if(!g.dice || g.dice.length!==3) return;
+  if(!g.dice || g.dice.length!==3 || !g.opening) return;
   const key=(g.grabId||'')+'-'+g.handNumber+'-'+g.dice.join(',');
   if(!lastDiceRollKey && !handStartTransition){ lastDiceRollKey=key; return; } // 重連基準
   if(key===lastDiceRollKey && !handStartTransition) return;
+  if(key===openingAnimKey) return;
   lastDiceRollKey=key;
-  const box=$('diceRollOverlay'); if(!box) return;
-  diceRollTimers.forEach(t=>{ clearInterval(t); clearTimeout(t); }); diceRollTimers=[];
+  if(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const box=$('openingOverlay'); if(!box) return;
+  endOpeningAnimation(); openingAnimKey=key;
+  document.body.classList.add('opening-anim');
   const finalDice=g.dice.slice(), sum=finalDice.reduce((a,b)=>a+b,0);
   const dealerName=view.players[g.dealer]?view.players[g.dealer].name:'莊家';
-  const paint=(dice,rolling)=>{
+  const openName=view.players[g.opening.seat]?view.players[g.opening.seat].name:'';
+  // 各座位在畫面上的手牌位置（相對自己：0下 1右 2上 3左），單位 %
+  const seatPos=[[50,90],[90,50],[50,12],[10,50]];
+  const relOf=seat=>(seat-mySeat+4)%4;
+  // 開門點：開門家牌牆上、從該家右邊數 stack 墩的位置（近似牆面座標）
+  const st=Math.min(Math.max(g.opening.stackIndex||0,0),17), f=st/17;
+  const openPos=[[86-72*f,80],[86,16+68*f],[14+72*f,20],[14,84-68*f]][relOf(g.opening.seat)];
+  const counts=[0,0,0,0];
+  box.className='show rolling';
+  box.innerHTML='<div class="opening-title"></div>'+
+    [0,1,2,3].map(r=>`<div class="deal-count" data-rel="${r}" style="left:${seatPos[r][0]}%;top:${seatPos[r][1]}%;display:none"></div>`).join('')+
+    '<button id="openingSkipBtn" class="secondary" type="button">跳過動畫 ⏭</button>';
+  const title=box.querySelector('.opening-title');
+  const skip=$('openingSkipBtn'); if(skip) skip.onclick=()=>endOpeningAnimation();
+  const later=(ms,fn)=>openingTimers.push(setTimeout(()=>{ if(openingAnimKey===key) fn(); },ms));
+  const paintDice=(dice,rolling,extra)=>{
     box.className='show'+(rolling?' rolling':'');
-    box.innerHTML=`<div class="dice-roll-title">${escapeHtml(dealerName)} 擲骰</div>`+
-      `<span class="dice" role="img" aria-label="骰子 ${dice.join('、')}">${dice.map(diceSVG).join('')}</span>`+
-      `<div class="dice-roll-sum">${rolling?'':('總和 '+sum)}</div>`;
+    title.innerHTML=`${escapeHtml(dealerName)} 擲骰<br><span class="dice" role="img" aria-label="骰子 ${dice.join('、')}">${dice.map(diceSVG).join('')}</span>`+
+      (extra?`<br>${extra}`:'');
   };
-  paint([1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)],true);
-  const iv=setInterval(()=>paint([1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)],true),90);
-  diceRollTimers.push(iv);
-  diceRollTimers.push(setTimeout(()=>{ clearInterval(iv); paint(finalDice,false); },750));
-  diceRollTimers.push(setTimeout(()=>{ box.className=''; box.innerHTML=''; },1650));
+  const randDice=()=>[0,0,0].map(()=>1+Math.floor(Math.random()*6));
+  paintDice(randDice(),true,'');
+  const iv=setInterval(()=>{ if(openingAnimKey===key) paintDice(randDice(),true,''); },90);
+  openingTimers.push(iv);
+  later(680,()=>{ clearInterval(iv);
+    paintDice(finalDice,false,`總和 ${sum}・開 ${escapeHtml(openName)} 牌牆，右數 ${g.opening.stack} 墩`);
+    const mk=document.createElement('div'); mk.className='opening-marker';
+    mk.style.left=openPos[0]+'%'; mk.style.top=openPos[1]+'%'; box.appendChild(mk);
+  });
+  const flyBatch=(seat,tilesHtml,landMs,onLand)=>{
+    const el=document.createElement('div'); el.className='deal-batch';
+    el.innerHTML=tilesHtml; el.style.left=openPos[0]+'%'; el.style.top=openPos[1]+'%';
+    box.appendChild(el);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const [x,y]=seatPos[relOf(seat)]; el.style.left=x+'%'; el.style.top=y+'%';
+    }));
+    later(landMs,()=>{ el.style.opacity='0'; if(onLand) onLand();
+      setTimeout(()=>el.remove(),220); });
+  };
+  const showCount=seat=>{
+    const chip=box.querySelector(`.deal-count[data-rel="${relOf(seat)}"]`);
+    if(chip){ chip.style.display='block';
+      chip.textContent=view.players[seat].name+' '+counts[seat]+'張'; }
+  };
+  // 四張一輪：莊家起依序，每家一疊四張牌背，共四輪
+  const dealStart=1250, step=140;
+  for(let round=0;round<4;round++) for(let k=0;k<4;k++){
+    const seat=(g.dealer+k)%4, at=dealStart+(round*4+k)*step;
+    later(at,()=>{
+      if(round===0 && k===0) title.innerHTML='發牌中…';
+      flyBatch(seat,'<div class="mini-back"></div>'.repeat(4),380,()=>{
+        counts[seat]+=4; showCount(seat); });
+    });
+  }
+  const dealtAt=dealStart+15*step+380;
+  // 莊家多摸一張
+  later(dealtAt+60,()=>{
+    title.innerHTML=`莊家 ${escapeHtml(dealerName)} 多摸一張`;
+    flyBatch(g.dealer,'<div class="mini-back"></div>',380,()=>{
+      counts[g.dealer]+=1; showCount(g.dealer); });
+  });
+  // 補花：有花的各家花牌飛入（花牌公開，四家都顯示牌面）
+  const flowerSeats=[0,1,2,3].filter(seat=>((g.flowers||[])[seat]||[]).length);
+  const flowerAt=dealtAt+520;
+  if(flowerSeats.length){
+    later(flowerAt,()=>{ title.innerHTML='補花'; });
+    flowerSeats.forEach((seat,i)=>{
+      later(flowerAt+i*160,()=>{
+        flyBatch(seat,g.flowers[seat].map(t=>tileEl(t,'')).join(''),420,null);
+      });
+    });
+  }
+  later(flowerAt+(flowerSeats.length?flowerSeats.length*160+520:120),()=>{
+    title.innerHTML='開局！';
+    later(420,()=>endOpeningAnimation());
+  });
 }
 function meldTilesHTML(m){
   // 選中要打的牌時，檯面上吃/碰/槓副露裡相同的牌也亮框（同棄牌池）
