@@ -141,6 +141,14 @@
   #seatLeft .miji-badge { left:calc(50% + min(11dvw,210px) + 38px); transform:translate(-50%,-50%) rotate(90deg); }
   #seatRight .miji-badge { left:calc(50% - min(11dvw,210px) - 38px); transform:translate(-50%,-50%) rotate(-90deg); }
   #seatTop .miji-badge { transform:rotate(180deg); }
+  /* 他家剩餘手牌張數：名牌旁金色徽章，數字反向旋轉成正向面對自己，
+     不隨名牌朝向各家（對家名牌180/上家90/下家-90，徽章各自反轉抵銷）。 */
+  .pname .hand-count { flex:none; display:inline-flex; align-items:center; justify-content:center;
+    background:#10251d; color:#ffe27a; border:1px solid #f5b301; border-radius:99px;
+    padding:1px 7px; font-size:.92em; font-weight:900; line-height:1.35; white-space:nowrap; }
+  #seatTop .hand-count { transform:rotate(180deg); }
+  #seatLeft .hand-count { transform:rotate(-90deg); }
+  #seatRight .hand-count { transform:rotate(90deg); }
   /* 他家手牌牌背橫向面對自己：對家上方橫排一列；
      上家/下家沿側邊直向一列（他們的橫向），在名牌內側垂直置中，
      每張牌背寬>高（朝向側邊玩家），17 張完整露出可數。 */
@@ -190,16 +198,15 @@
     flex-direction:row-reverse; align-items:flex-end; }
   #meldRight .melds { display:flex; flex-direction:row-reverse; gap:3px; align-items:flex-end; }
   #meldRight .meld, #meldRight .flowers { flex-direction:column-reverse; }
-  /* 副露放大兩倍：牌寬高直接兩倍（3.0x4.3 -> 6.0x8.6vmin，花牌 2.5x3.55 -> 5.0x7.1vmin），
-     貼四角、優先看得清楚；使用者確認重疊蓋住其他牌/手牌沒關係、看不到無所謂，
-     所以全滿時副露區會往桌心延伸並可能蓋住棄牌池/名牌/牌背，屬預期取捨。 */
-  #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:6.0vmin; height:8.6vmin; }
-  #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:5.0vmin; height:7.1vmin; }
-  #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:8.6vmin; height:6.0vmin; }
-  #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:7.1vmin; height:5.0vmin; }
+  /* 副露放大1.5倍：牌寬高1.5倍（3.0x4.3 -> 4.5x6.45vmin，花牌 2.5x3.55 -> 3.75x5.33vmin），
+     貼四角、看得清楚又減少對家吃多時往下家方向延伸侵入；全滿時仍可能往桌心延伸。 */
+  #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:4.5vmin; height:6.45vmin; }
+  #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:3.75vmin; height:5.33vmin; }
+  #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:6.45vmin; height:4.5vmin; }
+  #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:5.33vmin; height:3.75vmin; }
   #meldTop .tile svg { transform:rotate(180deg); }
-  #meldLeft .tile svg, #meldRight .tile svg { width:calc(100% * 6.0 / 8.6); height:auto; aspect-ratio:1/1.44; flex:none; }
-  #meldLeft .tile.flower-tile svg, #meldRight .tile.flower-tile svg { width:calc(100% * 5.0 / 7.1); }
+  #meldLeft .tile svg, #meldRight .tile svg { width:calc(100% * 4.5 / 6.45); height:auto; aspect-ratio:1/1.44; flex:none; }
+  #meldLeft .tile.flower-tile svg, #meldRight .tile.flower-tile svg { width:calc(100% * 3.75 / 5.33); }
   #meldLeft .tile svg { transform:rotate(90deg); }
   #meldRight .tile svg { transform:rotate(-90deg); }
 
@@ -208,20 +215,22 @@
     width:86%; height:calc(100% - var(--handH) - 4dvh);
     z-index:2; pointer-events:none; }
 
-  /* 棄牌池：牆內、各家面前、朝向該玩家 */
+  /* 棄牌池：牆內、各家面前、朝向該玩家；牌放大約6%（手機5.2x7.4->5.5x7.85vmin），
+     四池同步外移（上池上移、下池下移、側池外移），3列滿池互不重疊、
+     不擋聽牌提示/名牌/手牌（幾何檢查844x390/932x430/740x360） */
   .pool { position:absolute; z-index:4; display:grid; grid-template-columns:repeat(8,auto);
     gap:2px; justify-content:center; align-content:start; pointer-events:none; }
-  #poolBottom { bottom:calc(var(--handH) + 18vmin); left:50%; transform:translateX(-50%); }
-  #poolTop { top:17.5dvh; left:50%; transform:translateX(-50%) rotate(180deg); }
-  #poolLeft { left:33%; top:46%; transform:translate(-50%,-50%) rotate(90deg); }
-  #poolRight { right:32.5%; top:46%; transform:translate(50%,-50%) rotate(-90deg); }
+  #poolBottom { bottom:calc(var(--handH) + 17.6vmin); left:50%; transform:translateX(-50%); }
+  #poolTop { top:14.8dvh; left:50%; transform:translateX(-50%) rotate(180deg); }
+  #poolLeft { left:31.5%; top:46%; transform:translate(-50%,-50%) rotate(90deg); }
+  #poolRight { right:31%; top:46%; transform:translate(50%,-50%) rotate(-90deg); }
 
   /* 牌面 */
   .tile { background:linear-gradient(180deg,#fffdf4,#f0e9d2); border-radius:11%;
     border:1px solid #b9b09a; box-shadow:0 3px 4px #0008, inset 0 -4px 0 #d3c9ab;
     display:flex; align-items:center; justify-content:center; flex:none; }
   .tile svg { width:94%; height:94%; display:block; }
-  .tile.pool-tile { width:5.7vmin; height:8.1vmin; }
+  .tile.pool-tile { width:6.0vmin; height:8.55vmin; }
   .tile.meld-tile { width:4.8vmin; height:6.9vmin; }
   .tile.flower-tile { width:4.0vmin; height:5.8vmin; outline:2px solid #ffcf3f66; }
   .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; box-shadow:0 0 14px #ffcf3f; }
@@ -275,7 +284,16 @@
   /* 手機橫向（844x390/932x430）：中央單列矮面板，
      自己棄牌池往桌心推到提示上方，名牌貼手牌上方在提示下方 */
   @media (orientation:landscape) and (max-height:520px) {
-    .tile.pool-tile { width:5.2vmin; height:7.4vmin; }
+    /* 手機橫向自己手牌放大：高度上限 10.2dvh -> 11.4dvh（約 +12%），
+       寬度以 17 張 + 摸入牌間隔精算（17.35 份 + 左右各 6px 邊距），
+       間距 2px -> 1px、摸入牌間隔 .45 -> .35 份，滿手牌不超出安全區；
+       名牌/副露/聽牌提示/棄牌池都以 --handH 定位，跟著上移不被手牌擋住 */
+    :root { --handW: min(calc((100dvw - var(--sal) - var(--sar) - 28px) / 17.35), 11.4dvh); }
+    #myHand { gap:1px; }
+    .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .35); }
+    /* 小手機（740x360）棄牌池下緣不碰聽牌提示頂緣 */
+    #poolBottom { bottom:calc(var(--handH) + 18.6vmin); }
+    .tile.pool-tile { width:5.5vmin; height:7.85vmin; }
     #tenpaiHint { left:50%;
       bottom:calc(var(--handH) + 8.8vmin); max-width:62dvw; max-height:11.5dvh;
       flex-wrap:nowrap; overflow:hidden; padding:3px 5px; gap:2px;
@@ -290,12 +308,12 @@
     #tenpaiHint.waits-6 { font-size:8px; }
     #tenpaiHint.waits-6 .tile { width:10px; height:15px; }
   }
-  /* 中央只留輪次箭頭與自己的倒數；骰子＋圈風/第幾位莊緊貼房號右邊同一列（間距6px） */
+  /* 中央只留輪次箭頭，自己的倒數做成小膠囊放在箭頭右邊同一列，
+     不再疊在箭頭下方蓋住自己棄牌池；骰子＋圈風/第幾位莊緊貼房號右邊同一列（間距6px） */
   #topLeftInfo { position:absolute; top:calc(6px + var(--sat)); left:calc(6px + var(--sal)); z-index:30;
     display:flex; align-items:center; gap:6px; max-width:calc(100dvw - var(--sal) - var(--sar) - 12px); }
-  #center { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); z-index:5;
-    display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none;
-    max-width:min(280px,40vw); }
+  #center { position:absolute; left:50%; top:39.5%; transform:translate(-50%,-50%); z-index:5;
+    display:flex; flex-direction:row; align-items:center; gap:2px; pointer-events:none; }
   #diceInfo { display:none; align-items:center; gap:6px; pointer-events:none;
     background:#00000077; border:1px solid #ffffff2e; border-radius:10px;
     padding:4px 8px; box-shadow:0 2px 8px #0007; white-space:nowrap; }
@@ -307,11 +325,14 @@
     line-height:1; width:1.5em; height:1.5em; display:flex; align-items:center;
     justify-content:center; border-radius:50%; background:#00000066;
     border:2px solid #ffcf3f99; box-shadow:0 2px 10px #0009; }
-  #timerBadge { display:none; background:#000000c8; border:3px solid #ffcf3f; color:#ffe27a;
-    border-radius:99px; padding:2px 20px; font-size:clamp(20px,3.4vmin,30px); font-weight:900;
-    font-variant-numeric:tabular-nums; box-shadow:0 2px 12px #000a; white-space:nowrap;
+  /* 倒數膠囊絕對定位在箭頭右邊（箭頭保持正中央不移位），半透明小尺寸，
+     高度約34px、底緣對齊自己棄牌池上緣，不蓋自己手牌與棄牌 */
+  #timerBadge { display:none; position:absolute; left:calc(100% + 8px); top:calc(50% - 14px);
+    transform:translateY(-50%); background:#00000099; border:2px solid #ffcf3f; color:#ffe27a;
+    border-radius:99px; padding:1px 10px; font-size:clamp(13px,2vmin,15px); font-weight:900;
+    font-variant-numeric:tabular-nums; box-shadow:0 2px 10px #000a; white-space:nowrap;
     pointer-events:none; line-height:1.15; }
-  #timerBadge .timer-num { font-size:clamp(36px,6.5vmin,58px); line-height:1; vertical-align:-6px;
+  #timerBadge .timer-num { font-size:clamp(24px,4vmin,32px); line-height:1; vertical-align:-4px;
     text-shadow:0 2px 8px #000; }
   #timerBadge.urgent { background:#c62828; color:#fff; border-color:#fff; animation:mijiPulse .6s ease-in-out infinite; }
   #actions .timer-count { color:#ffe27a; font-size:clamp(36px,6vmin,52px); font-weight:900;
@@ -520,15 +541,15 @@
     display:inline-block; font-size:14px; }
   /* 較窄的橫向螢幕（如 1920x1080）：牌略縮、棄牌池外移，避免與副露/中央重疊 */
   @media (max-aspect-ratio: 2/1) and (orientation:landscape) {
-    .tile.pool-tile { width:5.3vmin; height:7.5vmin; }
+    .tile.pool-tile { width:5.6vmin; height:8.0vmin; }
     .tile.meld-tile { width:4.5vmin; height:6.5vmin; }
     .tile.flower-tile { width:3.7vmin; height:5.3vmin; }
-    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:5.4vmin; height:7.7vmin; }
-    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:7.7vmin; height:5.4vmin; }
-    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:4.6vmin; height:6.6vmin; }
-    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:6.6vmin; height:4.6vmin; }
-    #poolLeft { left:34%; top:50.5%; }
-    #poolRight { right:31.5%; top:50.5%; }
+    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:4.05vmin; height:5.78vmin; }
+    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:5.78vmin; height:4.05vmin; }
+    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:3.45vmin; height:4.95vmin; }
+    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:4.95vmin; height:3.45vmin; }
+    #poolLeft { left:29.5%; top:50.5%; }
+    #poolRight { right:29%; top:50.5%; }
   }
   /* 橫向手機高度有限：首頁縮小間距，盡量一頁看完，仍放不下就捲動 */
   @media (orientation:landscape) and (max-height:540px) {
@@ -542,13 +563,13 @@
   }
   @media (orientation:portrait) {
     :root { --handW: min(calc((100dvw - var(--sal) - var(--sar) - 24px) / 17.7), 11dvh); }
-    #poolLeft { left:29%; } #poolRight { right:29%; }
-    .tile.pool-tile { width:4.9vmin; height:7.0vmin; }
+    #poolLeft { left:27.5%; } #poolRight { right:27%; }
+    .tile.pool-tile { width:5.2vmin; height:7.4vmin; }
     .tile.meld-tile { width:6.0vmin; height:8.6vmin; }
-    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:5.4vmin; height:7.7vmin; }
-    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:7.7vmin; height:5.4vmin; }
-    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:4.6vmin; height:6.6vmin; }
-    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:6.6vmin; height:4.6vmin; }
+    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:4.05vmin; height:5.78vmin; }
+    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:5.78vmin; height:4.05vmin; }
+    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:3.45vmin; height:4.95vmin; }
+    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:4.95vmin; height:3.45vmin; }
   }
 </style>
 </head>
@@ -584,15 +605,15 @@
         <div><label>吃碰秒數</label>
           <select id="claimSecondsSelect">
             <option value="3">3 秒</option><option value="4">4 秒</option>
-            <option value="5">5 秒</option><option value="6" selected>6 秒</option><option value="8">8 秒</option>
-            <option value="10">10 秒</option><option value="15">15 秒</option>
+            <option value="5">5 秒</option><option value="6">6 秒</option><option value="8">8 秒</option>
+            <option value="10" selected>10 秒</option><option value="15">15 秒</option>
             <option value="30">30 秒</option><option value="0">不限</option>
           </select></div>
         <div><label>出牌秒數</label>
           <select id="discardSecondsSelect">
             <option value="3">3 秒</option><option value="4">4 秒</option>
-            <option value="5">5 秒</option><option value="6" selected>6 秒</option><option value="8">8 秒</option>
-            <option value="10">10 秒</option><option value="15">15 秒</option>
+            <option value="5">5 秒</option><option value="6">6 秒</option><option value="8">8 秒</option>
+            <option value="10" selected>10 秒</option><option value="15">15 秒</option>
             <option value="30">30 秒</option><option value="0">不限</option>
           </select></div>
       </div>
@@ -831,7 +852,7 @@ function tileEl(t, cls, extra){
 }
 
 /* ===== 狀態 ===== */
-let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='';
+let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='', serverClockOffset=0;
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
 let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
@@ -1100,7 +1121,7 @@ function ensureFullscreen(){
    輸入名字、選設定、分享連結、儲存總結圖時不搶全畫面，避免鍵盤／分享面板被干擾。 */
 function fsAutoTap(e){
   const t=e.target;
-  if(t && t.closest && t.closest('input,select,textarea,a,#shotBtn,#shareLinkBtn,#fsBtn')) return;
+  if(t && t.closest && t.closest('input,select,textarea,a,#shotBtn,#shareLinkBtn,#fsBtn,#myHand .hand-tile,#actions button,#discardBtn')) return; // 出牌/吃碰點擊不觸發全畫面切換，避免版面跳動吃掉這一下
   ensureFullscreen();
 }
 document.addEventListener('pointerdown',fsAutoTap,true);
@@ -1204,7 +1225,7 @@ const RULES_HTML=`
     <li><b>胡牌</b>：可胡任何一家打出的牌。<b>過水胡</b>：可胡卻沒胡（過／逾時／改選吃碰槓）時，當下整組聽牌在解除前都不能再胡（例如聽2/5/8萬過5萬，2/5/8萬都不能胡，含搶槓）；自己打牌、摸花補花、暗槓、自己補槓可解除（明槓不解除）。胡別人的牌、搶槓、自己摸到鎖定牌自摸都不行，必須打牌解除。</li>
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
-    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 6 秒，也可選不限；倒數數字只顯示給要做決定的人，別人看不到）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
+    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 10 秒，也可選不限；倒數數字只顯示給要做決定的人，別人看不到）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
     <li><b>斷線顯示</b>：真人玩家滑掉畫面／切到背景會立即顯示斷線（名牌變灰「🔴斷線」），或超過 3 秒沒連線也視為斷線；回到前景重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
   </ul>
   <h3>食替</h3>
@@ -1701,7 +1722,9 @@ function nameplateHTML(seat){
     (seat===g.dealer?`<span class="dealer-badge" title="莊家">莊${g.dealerStreak?'連'+g.dealerStreak:''}</span>`:'')+
     `<span class="pname-text">${wind} ${escapeHtml(p.name)}${vIcon}</span>`+
     (offline?' <span class="offline-tag">🔴斷線</span>':'')+
-    `<span>${g.scores[seat]>0?'+':''}${g.scores[seat]}</span></div>`+
+    `<span>${g.scores[seat]>0?'+':''}${g.scores[seat]}</span>`+
+    (seat!==mySeat?`<span class="hand-count" title="剩餘手牌張數">${g.handCounts[seat]}張</span>`:'')+
+    `</div>`+
     (isMiji?'<div class="miji-badge">🔒 咪機聽牌中</div>':'');
 }
 function backsHTML(seat, vert){
@@ -1883,9 +1906,15 @@ function render(){
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
     (drawn!==null?tileEl(drawn,'hand-tile drawn'+tileCls(drawn)):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
-    el.onclick=()=>{
+    el.onclick=e=>{
       const t=Number(el.dataset.tile);
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
+      // 電腦滑鼠/觸控筆：輪到自己單擊直接出牌，不必先選再點一次。
+      // 例外：可宣告咪機且這張打了會聽時先選取，讓咪機按鈕出現，不誤打成普通出牌。
+      // 手機觸控保留先選取看聽牌提示/亮框、再點一次出牌，避免誤觸。
+      const mijiChoice=canDiscard() && g.canDeclareMiji && !g.melds.some(m=>(m||[]).length) &&
+        (g.myDiscardHints||[]).some(x=>x.discard===t);
+      if(canDiscard() && e.pointerType!=='touch' && !mijiChoice){ doDiscard(t); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
       else if(selectedTile===t){ selectedTile=null; syncSelectedTile(null); render(); } // 再點一次取消選取，棄牌池與副露亮框清除
       else { selectedTile=t; syncSelectedTile(t); beep(660,.05); render(); }
@@ -1922,7 +1951,7 @@ function render(){
   $('turnArrow').title='輪到 '+view.players[g.current].name;
   $('turnArrow').setAttribute('aria-label','輪到 '+view.players[g.current].name);
   $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
-  // 左上角骰子＋目前圈風與第幾位莊緊貼房號右邊同一列（間距6px）；中央只留箭頭與自己的倒數
+  // 左上角骰子＋目前圈風與第幾位莊緊貼房號右邊同一列（間距6px）；中央箭頭旁顯示自己的倒數
   const diceRound=`${WINDS[g.windRound||0]}風圈・第${(g.dealer||0)+1}位莊`;
   $('diceInfo').innerHTML=((g.dice&&g.dice.length)
     ? `<span class="dice" role="img" aria-label="骰子 ${g.dice.join('、')}">${g.dice.map(diceSVG).join('')}</span>` : '')+
@@ -1977,15 +2006,13 @@ function render(){
 function timerRemaining(){
   const t=view&&view.game&&view.game.timer;
   if(!t||!t.deadline) return null;
-  const offset=(t.serverNow||Date.now())-Date.now();
-  return Math.max(0,Math.ceil((t.deadline-(Date.now()+offset))/1000));
+  return Math.max(0,Math.ceil((t.deadline-(Date.now()+serverClockOffset))/1000));
 }
 /* 結算同意倒數：伺服器 nextHandTimer deadline 為準 */
 function readyRemaining(){
   const t=view&&view.game&&view.game.nextHandTimer;
   if(!t||!t.deadline) return null;
-  const offset=(t.serverNow||Date.now())-Date.now();
-  return Math.max(0,Math.ceil((t.deadline-(Date.now()+offset))/1000));
+  return Math.max(0,Math.ceil((t.deadline-(Date.now()+serverClockOffset))/1000));
 }
 function timerLabel(){
   const t=view&&view.game&&view.game.timer, remain=timerRemaining();
@@ -1994,7 +2021,7 @@ function timerLabel(){
   if(t.kind==='claims') return view.game.myClaims
     ? '⏱ 吃碰 <span class="timer-num">'+remain+'</span> 秒' : '';
   if(t.seat!==mySeat) return '';
-  return '⏱ 你出牌 <span class="timer-num">'+remain+'</span> 秒';
+  return '⏱ 出牌 <span class="timer-num">'+remain+'</span> 秒';
 }
 function updateTimerBadge(){
   const b=$('timerBadge'); if(!b) return;
@@ -2467,7 +2494,12 @@ function applyView(v){
       .then(r=>{ signalSince=r.seq||0; return connectToPeers(r.voice||{}); })
       .catch(()=>{});
   }
-  const hash=JSON.stringify(v);
+  // serverNow 每 700ms 輪詢都變，不能算進 hash，否則整桌不斷重繪：
+  // 滑鼠按下到放開之間手牌/吃碰按鈕被換掉，click 就消失，要點第二下。
+  // 改存時鐘差供倒數計算，狀態沒變就不重繪，按鈕保持同一個元素。
+  const sn=(v.game&&((v.game.timer&&v.game.timer.serverNow)||(v.game.nextHandTimer&&v.game.nextHandTimer.serverNow)));
+  if(sn) serverClockOffset=sn-Date.now();
+  const hash=JSON.stringify(v,(k,val)=>k==='serverNow'?undefined:val);
   if(hash===lastHash) return;
   lastHash=hash;
   // 渲染出錯時顯示錯誤並讓下一次輪詢重試，不要整桌空白卡死
