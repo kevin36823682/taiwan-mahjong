@@ -1157,8 +1157,26 @@ function armNextHandTimer(room) {
       startNextHand(room, true);
   }, NEXT_HAND_READY_SECONDS * 1000).unref?.();
 }
+/* 結算四家手牌快照：每局結束（胡牌/流局）才附在 result.allHands，
+   含各家副露（暗槓翻開）、暗牌（排序）與花牌；牌局進行中不送出，
+   playerView 也只在 handEnd/gameEnd 才給 result，避免提前洩漏暗牌。 */
+function settlementAllHands(room) {
+  const g = room.game;
+  return [0, 1, 2, 3].map(seat => ({
+    seat,
+    hand: sortHand((g.hands[seat] || []).slice()),
+    melds: (g.melds[seat] || []).map(m => ({ ...m, tiles: m.tiles.slice() })),
+    flowers: (g.flowers[seat] || []).slice(),
+  }));
+}
 function finishHand(room, dealerStays) {
   const g = room.game;
+  if (g.result) {
+    g.result.allHands = settlementAllHands(room);
+    // 結算剩餘牌牆：摸牌是從 wall 尾端 pop，所以反轉後第一張就是下一張會摸到的牌；
+    // 只附在 result，playerView 進行中不送 result，不會提前洩漏牌牆。
+    g.result.remainingWall = (g.wall || []).slice().reverse();
+  }
   g.turnPhase = 'end';
   g.claims = null;
   g._timer = null;
@@ -1519,7 +1537,8 @@ function playerView(room, seat, now = Date.now()) {
       myHand: seat >= 0 ? g.hands[seat].slice() : [],
       drawnTile: (seat === g.current && g.turnPhase === 'discard') ? g.drawnTile : null,
       lastDiscard: g.lastDiscard,
-      result: g.result,
+      // 結算（含四家手牌 allHands）只在結算階段送出，進行中一律不給
+      result: (room.phase === 'handEnd' || room.phase === 'gameEnd') ? g.result : null,
       myEndStage: room.phase === 'gameEnd' && seat >= 0 && g.endSummaryViewed && g.endSummaryViewed[seat] ? 'summary' : 'settlement',
       endSummaryViewed: g.endSummaryViewed ? g.endSummaryViewed.slice() : [false,false,false,false],
       myClaims: null, canSelfWin: false, mySelfWinBlocked: false, myPassWinSelfBlocked: false, selfKongs: [],
@@ -1837,4 +1856,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS };
