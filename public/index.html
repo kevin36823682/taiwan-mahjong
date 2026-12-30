@@ -162,7 +162,9 @@
      副露層級 z-index:24：蓋在手牌/棄牌池/牌牆之上，
      只低於他家名牌(26)、聽牌提示、宣告面板與結算等彈窗。 */
   .meldbox { position:absolute; z-index:24; display:flex; gap:3px; width:fit-content;
-    pointer-events:none; }
+    pointer-events:none; background:none; border:none; outline:none; box-shadow:none; padding:0; }
+  .meldbox .melds, .meldbox .meld, .meldbox .flowers {
+    background:none; border:none; outline:none; box-shadow:none; padding:0; }
   .meldbox .meld { flex-wrap:nowrap; flex:none; }
   .meldbox .flowers { flex-wrap:nowrap; flex:none; }
   /* 自己（面朝北，左=畫面左）：左下角手牌上方，組與組上下疊，一組一行 */
@@ -1662,7 +1664,7 @@ function meldTilesHTML(m){
     ? '<div class="tile meld-tile tile-back" title="暗槓"></div>'
     : tileEl(t,'meld-tile',same(t))).join('');
 }
-function meldFlowerHTML(seat, positionLabel){
+function meldFlowerHTML(seat){
   const g=view.game; let h='';
   if(!g.flowers[seat].length && !g.melds[seat].length) return '';
   if(g.flowers[seat].length)
@@ -1793,11 +1795,11 @@ function render(){
   $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false);
   $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true);
   $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,true);
-  $('meldTop').innerHTML=meldFlowerHTML(top,'對家');
-  $('meldLeft').innerHTML=meldFlowerHTML(left,'上家');
-  $('meldRight').innerHTML=meldFlowerHTML(right,'下家');
+  $('meldTop').innerHTML=meldFlowerHTML(top);
+  $('meldLeft').innerHTML=meldFlowerHTML(left);
+  $('meldRight').innerHTML=meldFlowerHTML(right);
   $('seatBottom').innerHTML=nameplateHTML(mySeat);
-  $('myMelds').innerHTML=meldFlowerHTML(mySeat,'自己');
+  $('myMelds').innerHTML=meldFlowerHTML(mySeat);
   $('poolTop').innerHTML=poolHTML(top);
   $('poolLeft').innerHTML=poolHTML(left);
   $('poolRight').innerHTML=poolHTML(right);
