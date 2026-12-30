@@ -1395,7 +1395,7 @@ const RULES_HTML=`
   <ul>
     <li>每局莊家擲三顆骰子。從莊家起依出牌順序數總和家（莊家算第 1 家），數到的那家開他面前的牌牆，再從該家牌牆右邊數總和墩開門。</li>
     <li>開門家同時是東，依出牌順序輪轉南、西、北，決定四家門風與正花；不是見花見字。</li>
-    <li>補花與槓牌補牌一律從牌尾補（金邊那端），正常摸牌從開門處往後摸；開局補花由莊家先、再依序各家。每次補花每張停 1 秒並喊「補花」（連補逐張喊），停頓中不能出牌、倒數不跑，喊完才繼續。</li>
+    <li>補花與槓牌補牌一律從牌尾補（金邊那端），正常摸牌從開門處往後摸；開局補花由莊家先、再依序各家。每次補花每張停 1 秒並喊「補花」（連補逐張喊），槓牌補牌也要等「槓」喊完（補到花就槓、補花逐聲喊），全部喊完才可出牌；停頓中真人電腦都不能出牌、倒數不跑。</li>
   </ul>
   <table class="info-table"><tr><th>骰子總和</th><th>莊家門風</th><th>莊家正花</th><th>開門牆</th></tr>
     <tr><td>5 / 9 / 13 / 17</td><td>東</td><td>春 / 梅</td><td>莊家</td></tr>
@@ -2485,17 +2485,23 @@ function flowerPaceRemaining(){
   if(!fp||!fp.readyAt) return 0;
   return Math.max(0,fp.readyAt-(Date.now()+serverClockOffset));
 }
+function openingPaceRemaining(){
+  const op=view&&view.game&&view.game.openingPace;
+  if(!op||!op.readyAt) return 0;
+  return Math.max(0,op.readyAt-(Date.now()+serverClockOffset));
+}
+function paceRemaining(){ return Math.max(flowerPaceRemaining(),openingPaceRemaining()); }
 let flowerPaceTimer=null;
 function scheduleFlowerPaceRerender(){
   // 補花停頓結束時狀態本身沒變，排一個定時重繪把出牌/按鈕放回來
-  const remain=flowerPaceRemaining();
+  const remain=paceRemaining();
   clearTimeout(flowerPaceTimer);
   if(remain>0) flowerPaceTimer=setTimeout(()=>{ lastHash=''; if(view) render(); },remain+30);
 }
 function canDiscard(){
   const g=view&&view.game;
   return view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat &&
-    flowerPaceRemaining()<=0; // 補花停頓中（每張1秒喊補花）先不能出牌
+    paceRemaining()<=0; // 開局/補花/槓牌喊聲全部完成前不能出牌（真人電腦都等）
 }
 // 宣告面板顯示是誰打的：相對位置（上家/對家/下家）+ 名字，取自 lastDiscard.from
 function claimFromLabel(tile){
@@ -2533,10 +2539,14 @@ function renderActions(){
     if((g.myWinPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
     if(g.myChowBackBlocked) h+=`<span class="claim-label">同輪不能用同一組搭子吃回來</span>`;
     h+=tileEl(g.lastDiscard.tile,'claim-tile');
-  } else if(view.phase==='playing' && flowerPaceRemaining()>0){
+  } else if(view.phase==='playing' && paceRemaining()>0){
     const fp=g.flowerPace||{};
     const who=fp.seat!==undefined&&view.players[fp.seat]?view.players[fp.seat].name:'';
-    h+=`<span class="claim-label">🌸 ${escapeHtml(who)} 補花中…</span>`;
+    const label=openingPaceRemaining()>0?'🎲 開局抓牌中…'
+      : fp.kind==='kong'?`🀄 ${escapeHtml(who)} 槓牌補牌中…`
+      : fp.kind==='kongFlower'?`🌸 ${escapeHtml(who)} 槓牌補花中…`
+      : `🌸 ${escapeHtml(who)} 補花中…`;
+    h+=`<span class="claim-label">${label}</span>`;
     scheduleFlowerPaceRerender();
   } else if(canDiscard()){
     if(g.myChowBackBlocked) h+=`<span class="claim-label">上家這張同輪不能吃回來</span>`;
@@ -2981,7 +2991,7 @@ function applyView(v){
   // serverNow 每 700ms 輪詢都變，不能算進 hash，否則整桌不斷重繪：
   // 滑鼠按下到放開之間手牌/吃碰按鈕被換掉，click 就消失，要點第二下。
   // 改存時鐘差供倒數計算，狀態沒變就不重繪，按鈕保持同一個元素。
-  const sn=(v.game&&((v.game.timer&&v.game.timer.serverNow)||(v.game.nextHandTimer&&v.game.nextHandTimer.serverNow)||(v.game.flowerPace&&v.game.flowerPace.serverNow)));
+  const sn=(v.game&&((v.game.timer&&v.game.timer.serverNow)||(v.game.nextHandTimer&&v.game.nextHandTimer.serverNow)||(v.game.flowerPace&&v.game.flowerPace.serverNow)||(v.game.openingPace&&v.game.openingPace.serverNow)));
   if(sn) serverClockOffset=sn-Date.now();
   const hash=JSON.stringify(v,(k,val)=>k==='serverNow'?undefined:val);
   if(hash===lastHash) return;
