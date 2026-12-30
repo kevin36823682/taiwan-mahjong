@@ -1053,7 +1053,7 @@ function stopTileSounds(){
 }
 /* 瀏覽器規定要使用者點過畫面才能出聲：第一次點按先解鎖 */
 document.addEventListener('pointerdown',()=>{ if(sfxOn) ensureSfx(); },{passive:true});
-let speakGen=0;
+let speakGen=0, speakingText='';
 function speak(text, queue){
   if(callVoice==='off') return;
   if(!window.speechSynthesis) return;
@@ -1062,12 +1062,31 @@ function speak(text, queue){
     const style=CALL_VOICE_STYLES[callVoice]||CALL_VOICE_STYLES.female;
     u.lang='zh-TW'; u.rate=style.rate; u.pitch=style.pitch;
     const v=pickTtsVoice(); if(v) u.voice=v;
+    const busy=speechSynthesis.speaking||speechSynthesis.pending;
+    // 連續同字喊聲（開局連補多張花，每秒一聲「補花」）：不要每聲都 cancel
+    // 上一聲——Chrome/Android 語音引擎被連續 cancel 幾次後會卡住（paused），
+    // 後面的喊聲全部唸不出來（實測 7 張花只喊 2 聲就沒了）。同字就直接
+    // 接著唸（間隔 1 秒、每聲不到 1 秒，不會累積延遲），每張花都喊得到。
+    if(busy && text===speakingText){
+      try{ speechSynthesis.resume(); }catch(e){}
+      speechSynthesis.speak(u); return;
+    }
+    speakingText=text;
+    const clear=()=>{ if(speakingText===text) speakingText=''; };
+    u.onend=clear; u.onerror=clear;
+    setTimeout(clear,2500); // onend 沒觸發（引擎卡住）時也清掉，不誤判同字
+    if(!busy){ // 沒在唸就直接唸，不 cancel（cancel 本身就是卡住的主因）
+      speakGen++;
+      try{ speechSynthesis.resume(); }catch(e){}
+      speechSynthesis.speak(u); return;
+    }
     // 不排隊：新喊聲取消舊的、以最新為準。但 cancel() 後同一 tick 立刻 speak
     // 在 Chrome/Android 會把新 utterance 一起吃掉（牌局中補花緊接上一張棄牌
     // 牌名時最常發生），所以 cancel 後隔一小段再唸；期間又有新喊聲就只唸最新。
     const gen=++speakGen;
     speechSynthesis.cancel();
-    setTimeout(()=>{ if(gen===speakGen && callVoice!=='off') try{ speechSynthesis.speak(u); }catch(e){} },60);
+    setTimeout(()=>{ if(gen===speakGen && callVoice!=='off')
+      try{ speechSynthesis.resume(); speechSynthesis.speak(u); }catch(e){} },60);
   }catch(e){}
 }
 async function api(path, body){
@@ -1357,7 +1376,7 @@ $('callVoiceSelect').value=callVoice;
 $('callVoiceSelect').onchange=()=>{
   callVoice=$('callVoiceSelect').value;
   localStorage.setItem('mj_call_voice',callVoice);
-  if(callVoice==='off' && window.speechSynthesis) speechSynthesis.cancel();
+  if(callVoice==='off' && window.speechSynthesis){ speakingText=''; speechSynthesis.cancel(); }
   else speak('吃'); // 切換試播
 };
 function syncSfxBtn(){ $('sfxBtn').textContent=sfxOn?'🔊 音效開':'🔇 音效關'; }
