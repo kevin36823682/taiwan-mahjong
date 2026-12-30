@@ -956,6 +956,7 @@ let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null, lastDiscardSeq=nul
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
 let prevDrawState=null, drawAnimSeat=null, drawAnimFromTail=false, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/開局動畫基準（重連不重播）
 let openingAnimKey='', openingTimers=[];
+let openingWallTailShown=null; // 開局動畫期間牌尾已顯示抓走張數（逐張補花逐張加，不一次全空）
 let prevViewPhase='', handStartTransition=false; // 由等待室/結算進入新一局才播開局動畫
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | lively | male | deep | off
 if(!['female','lively','male','deep','off'].includes(callVoice)) callVoice='female'; // 舊設定自動退回女聲
@@ -1052,6 +1053,7 @@ function stopTileSounds(){
 }
 /* 瀏覽器規定要使用者點過畫面才能出聲：第一次點按先解鎖 */
 document.addEventListener('pointerdown',()=>{ if(sfxOn) ensureSfx(); },{passive:true});
+let speakGen=0;
 function speak(text, queue){
   if(callVoice==='off') return;
   if(!window.speechSynthesis) return;
@@ -1060,8 +1062,12 @@ function speak(text, queue){
     const style=CALL_VOICE_STYLES[callVoice]||CALL_VOICE_STYLES.female;
     u.lang='zh-TW'; u.rate=style.rate; u.pitch=style.pitch;
     const v=pickTtsVoice(); if(v) u.voice=v;
-    speechSynthesis.cancel(); // 不排隊：新喊聲立刻取消舊的、馬上唸新的（疊著來時以最新為準）
-    speechSynthesis.speak(u);
+    // 不排隊：新喊聲取消舊的、以最新為準。但 cancel() 後同一 tick 立刻 speak
+    // 在 Chrome/Android 會把新 utterance 一起吃掉（牌局中補花緊接上一張棄牌
+    // 牌名時最常發生），所以 cancel 後隔一小段再唸；期間又有新喊聲就只唸最新。
+    const gen=++speakGen;
+    speechSynthesis.cancel();
+    setTimeout(()=>{ if(gen===speakGen && callVoice!=='off') try{ speechSynthesis.speak(u); }catch(e){} },60);
   }catch(e){}
 }
 async function api(path, body){
@@ -1973,8 +1979,9 @@ function detectDrawAnimation(){
 function endOpeningAnimation(){
   openingTimers.forEach(t=>{ clearInterval(t); clearTimeout(t); }); openingTimers=[];
   stopTileSounds(); // 跳過動畫也停掉已排的牌聲
-  openingAnimKey='';
+  openingAnimKey=''; openingWallTailShown=null;
   document.body.classList.remove('opening-anim');
+  if(view && view.game) try{ renderWalls(view.game.wallCount,view.game.opening,view.game.wallFrontTaken,view.game.wallTailTaken); }catch(e){}
   const box=$('openingOverlay'); if(box){ box.className=''; box.innerHTML=''; }
 }
 function maybeDiceRollAnimation(){
@@ -2090,6 +2097,15 @@ function maybeDiceRollAnimation(){
   [0,1,2,3].map(k=>(g.dealer+k)%4).forEach(seat=>{
     ((g.flowers||[])[seat]||[]).forEach(t=>flowerList.push({seat,tile:t}));
   });
+  // 牌尾逐張減少：動畫開始先把牌尾還原成補花前，每補一張才少一張
+  // （奇數張時該墩先變單層、再補一張整墩消失），不一開始就全空。
+  openingWallTailShown=Math.max(0,(g.wallTailTaken||0)-flowerList.length);
+  try{ renderWalls(g.wallCount+flowerList.length,g.opening,g.wallFrontTaken,openingWallTailShown); }catch(e){}
+  const tailFlyPos=shown=>{ // 目前牌尾下一墩位置（隨逐張補花往回移，跨邊自動換邊）
+    const OPEN=[36,18,0,54][relOf(g.opening.seat)]+st;
+    const abs=((OPEN-1-Math.floor(shown/2))%72+72)%72, side=Math.floor(abs/18), idx=abs%18, f=idx/17;
+    return [[14+72*f,20],[86,16+68*f],[86-72*f,80],[14,84-68*f]][side];
+  };
   let myReplIdx=0; // 自己補花換牌依序對應 flowerList 中自己的花
   const flowerSeats=[...new Set(flowerList.map(f=>f.seat))];
   const flowerAt=dealtAt+520;
@@ -2098,7 +2114,9 @@ function maybeDiceRollAnimation(){
     flowerList.forEach((f,i)=>{
       later(flowerAt+i*1000,()=>{
         title.innerHTML='補花（牌尾補牌）';
-        flyBatch(f.seat,tileEl(f.tile,''),420,null,tailPos);
+        flyBatch(f.seat,tileEl(f.tile,''),420,null,tailFlyPos(openingWallTailShown||0));
+        openingWallTailShown=(openingWallTailShown||0)+1; // 這張補完牌尾才少一張
+        try{ renderWalls(g.wallCount+Math.max(0,flowerList.length-(i+1)),g.opening,g.wallFrontTaken,openingWallTailShown); }catch(e){}
         tileStackSound(1,.32);
         if(f.seat===mySeat){ // 自己補進的牌換進已翻開手牌（花離開手牌）
           const r=(myDeal.replacements||[])[myReplIdx++];
@@ -2281,7 +2299,9 @@ function render(){
   $('poolLeft').innerHTML=poolHTML(left);
   $('poolRight').innerHTML=poolHTML(right);
   $('poolBottom').innerHTML=poolHTML(mySeat);
-  try{ renderWalls(g.wallCount, g.opening, g.wallFrontTaken, g.wallTailTaken); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
+  try{ const tailShown=(openingAnimKey && openingWallTailShown!==null)
+      ? Math.min(openingWallTailShown,g.wallTailTaken||0) : g.wallTailTaken;
+    renderWalls(g.wallCount+((g.wallTailTaken||0)-(tailShown||0)), g.opening, g.wallFrontTaken, tailShown); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
   // 自己手牌：摸入牌靠右分開，其餘排序
   const hand=(g.myHand||[]).slice();
   let drawn=null;
@@ -2387,13 +2407,6 @@ function render(){
   // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
   // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
   // 新喊聲取消舊的立刻唸；喊牌關時 speak 自動跳過）
-  const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
-  if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
-  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text); }
-  if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
-    const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
-    if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
-  }
   // 咪機宣告事件：大橫幅 + 喊「咪機」（喊牌關時 speak 會自動跳過）
   let mijiJustDeclared=false;
   if(!g.mijiEvent && lastMijiSeq===null) lastMijiSeq=0; // 開局先建立基準
@@ -2408,8 +2421,9 @@ function render(){
       mijiBannerTimer=setTimeout(()=>b.classList.remove('show'),3200);
     }
   }
-  // 棄牌牌名依伺服器 discardEvents 序號唸最新一張：不排隊，新牌名立刻蓋掉舊喊聲；
-  // 咪機宣告接著唸「咪機」蓋掉牌名。舊伺服器無事件時退回 lastDiscard。
+  // 棄牌牌名先唸、喊牌事件（吃/碰/槓/補花）後唸、咪機最後：照發生順序，
+  // 同一輪詢同時收到上一張棄牌與下一家補花時，補花才不會被牌名蓋掉。
+  // 不排隊，新喊聲蓋掉舊喊聲。舊伺服器無事件時退回 lastDiscard。
   const discardEvts=Array.isArray(g.discardEvents)?g.discardEvents:null;
   if(discardEvts){
     if(lastDiscardSeq===null) lastDiscardSeq=discardEvts.length?discardEvts[discardEvts.length-1].seq:0; // 重連不重播
@@ -2417,6 +2431,13 @@ function render(){
   } else if(g.lastDiscard && !g.lastDiscard.kongRob){
     const key=g.handNumber+'-'+(g.discards||[]).flat().length+'-'+g.lastDiscard.from+'-'+g.lastDiscard.tile;
     if(key!==lastSpokenKey){ lastSpokenKey=key; speak(TILE_NAMES[g.lastDiscard.tile]); beep(440,.07,'triangle'); }
+  }
+  const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
+  if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
+  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text); }
+  if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
+    const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
+    if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
   }
   if(mijiJustDeclared) speak('咪機');
 }
