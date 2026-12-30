@@ -1352,6 +1352,12 @@ function finishHand(room, dealerStays) {
       })),
       mijiDeclared: [0, 1, 2, 3].filter(s => g.miji && g.miji[s]),
     };
+    if (room.phase === 'gameEnd') {
+      // 最終結算保留在房間：玩家若錯過 gameEnd 輪詢（背景/斷線/桌主已重開），
+      // 之後任一階段 playerView 都會再送，戰績可同步覆蓋成最終金額，不停在上一局。
+      room.lastFinalStats = JSON.parse(JSON.stringify(g.result.stats));
+      room.lastFinalPlayerRefs = room.players.slice();
+    }
   }
 }
 function nextHand(room) {
@@ -1675,6 +1681,10 @@ function playerView(room, seat, now = Date.now()) {
     players: room.players.map(p => p ? { name: p.name, bot: p.bot, online: isPlayerOnline(p, now) } : null),
     voice: voicePresence(room),
     log: room.log.slice(-12),
+    // 上一場最終結算（戰績同步用）；ownSeat 換算回該場座位，重開抓位重排也不會認錯自己
+    lastFinalStats: room.lastFinalStats ? Object.assign({}, room.lastFinalStats, {
+      ownSeat: room.lastFinalPlayerRefs && seat >= 0
+        ? room.lastFinalPlayerRefs.indexOf(room.players[seat]) : seat }) : null,
   };
   if (g) {
     view.game = {
