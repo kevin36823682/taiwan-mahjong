@@ -426,18 +426,21 @@
   .all-hand-row.winner { border-color:#ffcf3f;
     background:linear-gradient(160deg,#ffcf3f2e,#ffffff0d);
     box-shadow:0 0 14px rgba(255,207,63,.45); }
-  .all-hand-name { flex:0 0 clamp(72px,13vw,124px); min-width:0; line-height:1.3;
+  .all-hand-name { flex:0 0 clamp(54px,8.5vw,88px); min-width:0; line-height:1.3;
     font-weight:800; font-size:clamp(12px,2vmin,15px); overflow:hidden;
-    text-overflow:ellipsis; white-space:nowrap; }
+    text-overflow:ellipsis; }
   .all-hand-name .ah-badge { display:inline-block; border-radius:99px; padding:0 7px;
     margin-left:4px; font-size:11px; font-weight:900; vertical-align:1px;
     background:#ffffff22; color:#fff; }
   .all-hand-row.winner .ah-badge.win { background:#c0392b; color:#fff; }
   .all-hand-tiles { display:flex; flex-wrap:nowrap; align-items:flex-end;
-    gap:clamp(2px,.6vw,8px); flex:1; min-width:0; }
+    gap:4px; flex:1; min-width:0; container-type:inline-size; }
   .all-hand-tiles .meld { flex:none; }
+  /* 牌寬以牌列容器實際寬度精算：扣掉組內1px、組間4px與胡牌張6px間距後
+     再除以該列總張數（花牌+副露+暗牌+胡牌張全計），花再多也不截斷 */
   .all-hand-tiles .tile.meld-tile, .all-hand-tiles .tile.flower-tile {
-    width:min(42px, calc((min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px)) - 205px) / var(--ah-count,17)));
+    width:min(42px, calc((min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px)) - 260px) / var(--ah-count,17)));
+    width:min(42px, calc((100cqw - var(--ah-gap-total,0px)) / var(--ah-count,17)));
     height:auto; aspect-ratio:48/69; }
   .all-hand-tiles .tile.winning-tile { margin-left:6px; }
   /* 結算剩餘牌牆：全部攤開、自動換行，牌寬固定小尺寸 fits 不橫捲 */
@@ -2129,12 +2132,14 @@ function allHandsHTML(r){
     const seat=row.seat, w=winBySeat[seat];
     const flowers=row.flowers||[], melds=row.melds||[];
     const count=flowers.length+row.hand.length+melds.reduce((a,m)=>a+m.tiles.length,0);
+    const groups=(flowers.length?1:0)+melds.length+1;
+    const gapTotal=Math.max(count-groups,0)*1+(groups-1)*4+(w?6:0);
     const badges=(seat===view.game.dealer?'<span class="ah-badge">莊</span>':'')+
       (w?'<span class="ah-badge win">'+(w.selfDraw?'自摸':'胡')+'</span>':'')+
       (seat===mySeat?'<span class="ah-badge">你</span>':'');
     h+='<div class="all-hand-row'+(w?' winner':'')+'">'+
       '<div class="all-hand-name">'+escapeHtml(view.players[seat].name)+badges+'</div>'+
-      '<div class="all-hand-tiles" style="--ah-count:'+Math.max(count,1)+'">'+
+      '<div class="all-hand-tiles" style="--ah-count:'+Math.max(count,1)+';--ah-gap-total:'+gapTotal+'px">'+
       (flowers.length?'<div class="meld">'+flowers.map(t=>tileEl(t,'flower-tile')).join('')+'</div>':'')+
       melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
       '<div class="meld">'+(w?resultHandHTML({hand:row.hand,winningTile:w.winningTile})
