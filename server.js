@@ -480,6 +480,14 @@ function sanitizeSettings(s) {
     claimSeconds: sanitizeTimerSeconds(s.claimSeconds),
     discardSeconds: sanitizeTimerSeconds(s.discardSeconds) };
 }
+/* 加入前查詢房間設定：只回公開設定，不含玩家名字/token/手牌 */
+function roomInfo(room) {
+  const playerCount = room.players.filter(Boolean).length;
+  const joinable = room.phase === 'lobby' && playerCount < 4;
+  return { code: room.code, settings: sanitizeSettings(room.settings),
+    phase: room.phase, playerCount, joinable,
+    reason: joinable ? '' : (room.phase !== 'lobby' ? '牌局已開始，無法加入' : '房間已滿（4 人）') };
+}
 function seatOf(room, token) {
   return room.players.findIndex(p => p && p.token === token);
 }
@@ -510,6 +518,18 @@ function isPlayerOnline(p, now = Date.now()) {
   if (p.bot) return true; // 電腦永遠在桌上
   if (p.explicitOffline) return false; // 背景/滑掉立即斷線，直到下次輪詢/action
   return typeof p.lastSeen === 'number' && now - p.lastSeen <= OFFLINE_AFTER_MS;
+}
+/* 首頁公開統計：只回人數與桌數，不含名字/token/房號。
+   線上人數只算真人（bot 不算），以 lastSeen／explicitOffline 判斷；
+   遊戲中含 playing/handEnd/gameEnd（已開局、尚未解散的桌）。 */
+function serverStats(now = Date.now()) {
+  let onlinePlayers = 0, waitingRooms = 0, playingRooms = 0;
+  for (const room of rooms.values()) {
+    if (room.phase === 'lobby') waitingRooms++; else playingRooms++;
+    for (const p of room.players)
+      if (p && !p.bot && isPlayerOnline(p, now)) onlinePlayers++;
+  }
+  return { onlinePlayers, totalRooms: rooms.size, waitingRooms, playingRooms };
 }
 function log(room, msg) {
   room.log.push(msg);
@@ -544,7 +564,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -608,6 +628,7 @@ function startHand(room) {
   g.callEvent = null; // 本局吃碰槓喊牌事件（callSeq 跨局遞增不重置）
   g.openKongNoSelfWinSeat = null; // 明槓前已聽牌者，本次補摸不能自摸
   g.selectedTiles = [null,null,null,null]; g._timer = null; g._claimsSince = null;
+  g.nextHandReady = null; g.nextHandDeadline = null; // 新局開始，清除上一局同意狀態
   g.ownTurnCounts = [0,0,0,0]; // 各家自己的摸牌回合數（碰後同回合不可補槓，下一輪自己摸牌才可）
   g.pongPassLocks = [[],[],[],[]]; // 過水碰：過碰同張牌在自己下次打牌前不可再碰
   g.winPassLocks = [[],[],[],[]]; // 過水胡：過胡時整組聽牌在解除前都不可再胡
@@ -1064,6 +1085,49 @@ function endHandDraw(room) {
   log(room, '流局');
   finishHand(room, true); // 流局莊家連莊
 }
+
+/* ---------- 本局結算同意下一局 ----------
+   每局（非最後一局）結算後，全體真人按「同意下一局」才開下一局；
+   電腦自動同意。結算起 10 秒倒數（伺服器 deadline 為準），
+   到期未全員同意也強制開下一局（setTimeout + watchdog 雙備援）。
+   最後一局 gameEnd 兩階段總結流程不變，不適用同意制。 */
+const NEXT_HAND_READY_SECONDS = 10;
+function allNextHandReady(room) {
+  const g = room.game;
+  if (!g || !Array.isArray(g.nextHandReady)) return false;
+  return room.players.every((p, s) => !p || p.bot || g.nextHandReady[s]);
+}
+function startNextHand(room, forced) {
+  const g = room.game;
+  if (!g || room.phase !== 'handEnd') return false; // 防同意/逾時/watchdog 重複開局
+  if (forced) log(room, '結算 10 秒到期，自動開始下一局');
+  nextHand(room);
+  return true;
+}
+function maybeStartNextHand(room) {
+  if (room.phase === 'handEnd' && allNextHandReady(room)) return startNextHand(room, false);
+  return false;
+}
+function agreeNextHand(room, seat) {
+  const g = room.game;
+  if (!g || room.phase !== 'handEnd') return { error: '目前不是結算同意階段' };
+  if (!Array.isArray(g.nextHandReady))
+    g.nextHandReady = room.players.map(p => !!(p && p.bot));
+  g.nextHandReady[seat] = true;
+  const started = maybeStartNextHand(room);
+  return { ok: true, started };
+}
+function armNextHandTimer(room) {
+  const g = room.game;
+  const seq = ++g._nextHandSeq;
+  g.nextHandReady = room.players.map(p => !!(p && p.bot)); // 電腦自動同意
+  g.nextHandDeadline = Date.now() + NEXT_HAND_READY_SECONDS * 1000;
+  setTimeout(() => {
+    if (room.game === g && g._nextHandSeq === seq && room.phase === 'handEnd' &&
+        Date.now() >= g.nextHandDeadline)
+      startNextHand(room, true);
+  }, NEXT_HAND_READY_SECONDS * 1000).unref?.();
+}
 function finishHand(room, dealerStays) {
   const g = room.game;
   g.turnPhase = 'end';
@@ -1075,9 +1139,11 @@ function finishHand(room, dealerStays) {
   const nextWind = g.windRound + (willRotate && g.dealer === 3 ? 1 : 0);
   if (nextWind >= room.settings.rounds) {
     room.phase = 'gameEnd';
+    g.nextHandReady = null; g.nextHandDeadline = null; // 最後一局不走同意制
     g.endSummaryViewed = [false,false,false,false]; // 兩階段：先胡牌/流局結算，再看總結金額
   } else {
     room.phase = 'handEnd';
+    armNextHandTimer(room); // 全員同意或 10 秒到期強制下一局
   }
   // 本機戰績事件：前端存 localStorage（不用登入），以 id 去重，
   // 同一局結算畫面重複輪詢/重連只記一次。grabId 每場牌局不同，
@@ -1104,6 +1170,7 @@ function finishHand(room, dealerStays) {
 }
 function nextHand(room) {
   const g = room.game;
+  g.nextHandReady = null; g.nextHandDeadline = null; g._nextHandSeq = (g._nextHandSeq || 0) + 1;
   if (g.nextDealerStays) {
     g.dealerStreak++;
   } else {
@@ -1221,8 +1288,15 @@ function watchdogTick() {
   const now = Date.now();
   for (const room of rooms.values()) {
     const g = room.game;
-    if (!g || room.phase !== 'playing') continue;
+    if (!g) continue;
     try {
+      if (room.phase === 'handEnd') {
+        // 結算同意備援：全員已同意或 10 秒到期（計時器遺失時）強制下一局
+        if (allNextHandReady(room)) startNextHand(room, false);
+        else if (g.nextHandDeadline && now >= g.nextHandDeadline) startNextHand(room, true);
+        continue;
+      }
+      if (room.phase !== 'playing') continue;
       if (g.turnPhase === 'discard' && room.players[g.current] && room.players[g.current].bot) {
         if (!g._botTurnSince) { g._botTurnSince = now; g._botTurnSeat = g.current; }
         else if (now - g._botTurnSince > 4000) {
@@ -1429,6 +1503,9 @@ function playerView(room, seat, now = Date.now()) {
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
       mijiEvent: g.mijiEvent || null, callEvent: g.callEvent || null,
       timer: (room.phase === 'playing' && g._timer) ? { ...g._timer, serverNow: Date.now() } : null,
+      nextHandReady: Array.isArray(g.nextHandReady) ? g.nextHandReady.slice() : null,
+      nextHandTimer: (room.phase === 'handEnd' && g.nextHandDeadline)
+        ? { deadline: g.nextHandDeadline, seconds: NEXT_HAND_READY_SECONDS, serverNow: Date.now() } : null,
     };
     if (seat >= 0 && g.claims && g.claims[seat] && !g.claims[seat].response) {
       // 已有人選更高優先權（碰/槓壓吃、胡壓碰吃）時，不再顯示低優先權面板
@@ -1503,6 +1580,12 @@ function handleAction(room, seat, body) {
           setTimeout(() => botClaim(room, seat), BOT_DELAY * 0.5);
         maybeBotAct(room);
       }
+      if (g && room.phase === 'handEnd') {
+        // 結算中離開視為同意（電腦接手自動同意），全員同意就立即下一局
+        if (!Array.isArray(g.nextHandReady)) g.nextHandReady = room.players.map(q => !!(q && q.bot));
+        g.nextHandReady[seat] = true;
+        maybeStartNextHand(room);
+      }
       if (room.players.every(x => !x || x.bot)) setTimeout(() => rooms.delete(room.code), 60000);
     }
     return { ok: true };
@@ -1514,11 +1597,9 @@ function handleAction(room, seat, body) {
     g.endSummaryViewed[seat] = true; // 各家自己按下一步；重連仍停在總結畫面
     return { ok: true };
   }
-  if (type === 'nextHand') {
-    if (seat !== room.hostSeat) return { error: '只有桌主可以開始下一局' };
-    if (room.phase !== 'handEnd') return { error: '目前不能開始下一局' };
-    nextHand(room);
-    return { ok: true };
+  if (type === 'readyNextHand' || type === 'nextHand') {
+    // 同意下一局：全體真人同意才開局（舊版 nextHand 相容為同意，不再桌主獨斷）
+    return agreeNextHand(room, seat);
   }
   if (type === 'select') {
     // 同步已選取的牌，出牌逾時且無摸入牌時自動打這張
@@ -1603,6 +1684,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       return sendJson(res, { ok: true, rooms: rooms.size });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/stats') {
+      return sendJson(res, serverStats());
+    }
+    if (req.method === 'GET' && url.pathname === '/api/room') {
+      const room = rooms.get(String(url.searchParams.get('code') || '').toUpperCase().trim());
+      if (!room) return sendJson(res, { error: '找不到這個房間，請確認代碼' }, 404);
+      return sendJson(res, roomInfo(room));
     }
     if (req.method === 'POST' && url.pathname === '/api/create') {
       const body = await readBody(req);
@@ -1710,4 +1799,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats };
