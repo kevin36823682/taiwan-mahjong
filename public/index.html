@@ -121,7 +121,8 @@
   #seatTop { top:calc(var(--sat) + 8px); left:50%; transform:translateX(-50%); max-width:min(46vw,520px); }
   /* 名牌文字朝向各家：自己直立、對家倒置180、上家右轉90（面朝東）、下家左轉90（面朝西），
      與各家副露牌面方向一致。左右名牌沿桌邊直向排列，完整顯示莊徽章＋名字＋分數，
-     位置在中段、避開四角副露區；牌背移到名牌內側橫向短列，不與名牌重疊。 */
+     位置在中段、避開四角副露區；他家手牌牌背橫向面對自己：
+     對家上方橫排，上家/下家沿側邊直向一列（即他們的橫向），張數完整露出。 */
   #seatTop .pname { transform:rotate(180deg); }
   #seatLeft .pname, #seatRight .pname { max-width:min(30dvh,300px); font-size:clamp(11px,1.9vmin,15px); overflow:visible;
     position:absolute; top:50%; white-space:nowrap; }
@@ -135,12 +136,15 @@
   #seatLeft .miji-badge { left:calc(50% + 38px); transform:translate(-50%,-50%) rotate(90deg); }
   #seatRight .miji-badge { left:calc(50% - 38px); transform:translate(-50%,-50%) rotate(-90deg); }
   #seatTop .miji-badge { transform:rotate(180deg); }
-  /* 左右家牌背：名牌內側（往桌心）橫向短列，垂直置中，不穿過副露區、不壓名牌 */
-  #seatLeft .backs, #seatRight .backs { position:absolute; top:50%; flex-direction:row;
-    transform:translateY(-50%); }
-  #seatLeft .backs { left:calc(100% + 26px); }
-  #seatRight .backs { right:calc(100% + 26px); }
-  #seatLeft .back, #seatRight .back { width:clamp(7px,1.35vmin,12px); height:clamp(11px,2.1vmin,19px); }
+  /* 他家手牌牌背橫向面對自己：對家上方橫排一列；
+     上家/下家沿側邊直向一列（他們的橫向），在名牌內側垂直置中，
+     每張牌背寬>高（朝向側邊玩家），17 張完整露出可數。 */
+  #seatTop .backs { flex-direction:row; }
+  #seatLeft .backs, #seatRight .backs { position:absolute; top:50%; flex-direction:column;
+    align-items:center; transform:translateY(-50%); }
+  #seatLeft .backs { left:calc(100% + 20px); }
+  #seatRight .backs { right:calc(100% + 20px); }
+  #seatLeft .back, #seatRight .back { width:3.4vmin; height:2.15vmin; }
   #seatBottom { left:50%; bottom:calc(var(--handH) + 2.4vmin); transform:translateX(-50%);
     flex-direction:row; align-items:center; gap:10px; z-index:9; }
   #seatBottom .pname { background:#000000b8; }
@@ -148,13 +152,15 @@
     box-shadow:0 0 22px #f5b301cc; border-color:#ffe27a; }
   /* 副露（吃/碰/槓）：放在各家自己的左手邊，一組一行、花牌另外一行，
      牌面朝向各家（自己直立、對家倒置180、上家右轉90、下家左轉90），無框無標籤。
-     自己左下、對家左邊=畫面右上、上家左邊=畫面上方(左上)、下家左邊=畫面下方(右下)。 */
-  .meldbox { position:absolute; z-index:14; display:flex; gap:3px; width:fit-content;
+     自己左下、對家左邊=畫面右上、上家左邊=畫面上方(左上)、下家左邊=畫面下方(右下)。
+     副露層級最高（z-index:24）：蓋在手牌/棄牌池/名牌/牌牆之上，
+     只低於聽牌提示、宣告面板與結算等彈窗。 */
+  .meldbox { position:absolute; z-index:24; display:flex; gap:3px; width:fit-content;
     pointer-events:none; }
   .meldbox .meld { flex-wrap:nowrap; flex:none; }
   .meldbox .flowers { flex-wrap:nowrap; flex:none; }
   /* 自己（面朝北，左=畫面左）：左下角手牌上方，組與組上下疊，一組一行 */
-  #myMelds { left:calc(var(--sal) + 6px); bottom:calc(var(--handH) + 4px); z-index:14;
+  #myMelds { left:calc(var(--sal) + 6px); bottom:calc(var(--handH) + 4px); z-index:24;
     flex-direction:column; align-items:flex-start; }
   #myMelds .melds { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }
   #myMelds .meld, #myMelds .flowers { flex-direction:row; }
@@ -177,15 +183,16 @@
     flex-direction:row-reverse; align-items:flex-end; }
   #meldRight .melds { display:flex; flex-direction:row-reverse; gap:3px; align-items:flex-end; }
   #meldRight .meld, #meldRight .flowers { flex-direction:column-reverse; }
-  /* 副露縮小貼四角：五組槓＋八張花牌全滿時，自己/對家區約 20.8x25.6vmin、
-     上/下家區約 25.6x20.8vmin，只占四個角落，不擋棄牌池、名牌、牌牆與手牌 */
-  #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:3.0vmin; height:4.3vmin; }
-  #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:2.5vmin; height:3.55vmin; }
-  #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:4.3vmin; height:3.0vmin; }
-  #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:3.55vmin; height:2.5vmin; }
+  /* 副露放大兩倍：牌寬高直接兩倍（3.0x4.3 -> 6.0x8.6vmin，花牌 2.5x3.55 -> 5.0x7.1vmin），
+     貼四角、優先看得清楚；使用者確認重疊蓋住其他牌/手牌沒關係、看不到無所謂，
+     所以全滿時副露區會往桌心延伸並可能蓋住棄牌池/名牌/牌背，屬預期取捨。 */
+  #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:6.0vmin; height:8.6vmin; }
+  #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:5.0vmin; height:7.1vmin; }
+  #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:8.6vmin; height:6.0vmin; }
+  #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:7.1vmin; height:5.0vmin; }
   #meldTop .tile svg { transform:rotate(180deg); }
-  #meldLeft .tile svg, #meldRight .tile svg { width:calc(100% * 3.0 / 4.3); height:auto; aspect-ratio:1/1.44; flex:none; }
-  #meldLeft .tile.flower-tile svg, #meldRight .tile.flower-tile svg { width:calc(100% * 2.5 / 3.55); }
+  #meldLeft .tile svg, #meldRight .tile svg { width:calc(100% * 6.0 / 8.6); height:auto; aspect-ratio:1/1.44; flex:none; }
+  #meldLeft .tile.flower-tile svg, #meldRight .tile.flower-tile svg { width:calc(100% * 5.0 / 7.1); }
   #meldLeft .tile svg { transform:rotate(90deg); }
   #meldRight .tile svg { transform:rotate(-90deg); }
 
@@ -224,27 +231,29 @@
     transition:transform .08s; border-radius:9%; }
   .tile.hand-tile.selected { transform:translateY(-16px); outline:3px solid #ffcf3f; }
   .tile.hand-tile.drawn { margin-left:calc(var(--handW) * .45); }
-  /* 聽牌提示（放大版）：自己手牌上方、名牌之上、自己棄牌池之下。
-     大字＋大牌面面板；條目多時自動換行，JS 會把自己棄牌池上移讓位，
-     不擋手牌、名牌與棄牌。pointer-events:none，不擋手牌點擊。 */
-  #tenpaiHint { position:absolute; left:50%;
-    bottom:calc(var(--handH) + max(6.8vmin,34px));
-    transform:translateX(-50%); z-index:28; display:none; align-items:center;
-    justify-content:center; flex-wrap:wrap; gap:8px 10px;
-    background:#000000e6; border:2.5px solid #ffcf3f; border-radius:18px;
-    padding:8px 16px; color:#ffcf3f;
-    font-size:clamp(17px,2.7vmin,24px); font-weight:800; line-height:1.15;
-    max-width:min(calc(100dvw - var(--sal) - var(--sar) - 16px),1100px); pointer-events:none;
-    box-shadow:0 6px 20px #000c, 0 0 16px #ffcf3f66; }
-  #tenpaiHint .tile { width:clamp(27px,4.2vmin,46px);
-    height:clamp(39px,6.1vmin,66px); }
+  /* 聽牌提示：自己手牌上方偏右的小面板（選牌提示與已聽牌共用），
+     右緣由 JS 依下家副露區實際左緣動態定位（見 positionTenpaiHint），
+     永遠在下家吃碰牌左邊、不擋副露；緊湊單列優先，
+     不橫跨桌心、不擋四家棄牌池，也不把自己棄牌池上移。
+     pointer-events:none，不擋手牌點擊。 */
+  #tenpaiHint { position:absolute; left:auto; right:calc(8px + var(--sar));
+    bottom:calc(var(--handH) + 4px);
+    transform:none; z-index:28; display:none; align-items:center;
+    justify-content:flex-end; align-content:flex-end; flex-wrap:wrap; gap:3px 5px;
+    background:#000000e6; border:2px solid #ffcf3f; border-radius:12px;
+    padding:5px 7px; color:#ffcf3f;
+    font-size:clamp(12px,1.8vmin,15px); font-weight:800; line-height:1.15;
+    max-width:min(38dvw,360px); pointer-events:none;
+    box-shadow:0 4px 14px #000c, 0 0 12px #ffcf3f66; }
+  #tenpaiHint .tile { width:clamp(18px,2.6vmin,26px);
+    height:clamp(26px,3.8vmin,38px); }
   #tenpaiHint .remain { color:#fff; font-size:.88em; margin-left:1px;
     white-space:nowrap; }
-  #tenpaiHint .hint-entry { display:inline-flex; align-items:center; gap:5px;
-    padding:4px 11px; border-radius:14px; background:#ffffff1c;
+  #tenpaiHint .hint-entry { display:inline-flex; align-items:center; gap:3px;
+    padding:2px 6px; border-radius:10px; background:#ffffff1c;
     border:1.5px solid #ffffff33; white-space:nowrap; }
   #tenpaiHint .hint-entry.active { background:#ffcf3f; color:#3a2a00;
-    border-color:#fff3b0; box-shadow:0 0 14px #ffcf3f99; }
+    border-color:#fff3b0; box-shadow:0 0 10px #ffcf3f99; }
   #tenpaiHint .hint-entry.active .remain { color:#3a2a00; }
   /* 中央只留輪次箭頭與自己的倒數；骰子＋圈風/第幾位莊與房號同一列（房號右邊） */
   #center { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); z-index:5;
@@ -476,10 +485,10 @@
     .tile.pool-tile { width:5.3vmin; height:7.5vmin; }
     .tile.meld-tile { width:4.5vmin; height:6.5vmin; }
     .tile.flower-tile { width:3.7vmin; height:5.3vmin; }
-    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:2.7vmin; height:3.85vmin; }
-    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:3.85vmin; height:2.7vmin; }
-    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:2.3vmin; height:3.3vmin; }
-    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:3.3vmin; height:2.3vmin; }
+    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:5.4vmin; height:7.7vmin; }
+    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:7.7vmin; height:5.4vmin; }
+    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:4.6vmin; height:6.6vmin; }
+    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:6.6vmin; height:4.6vmin; }
     #poolLeft { left:31%; top:50.5%; }
     #poolRight { right:28.5%; top:50.5%; }
   }
@@ -497,11 +506,11 @@
     :root { --handW: min(calc((100dvw - var(--sal) - var(--sar) - 24px) / 17.7), 11dvh); }
     #poolLeft { left:26%; } #poolRight { right:26%; }
     .tile.pool-tile { width:4.9vmin; height:7.0vmin; }
-    .tile.meld-tile { width:4.2vmin; height:6.0vmin; }
-    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:2.7vmin; height:3.85vmin; }
-    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:3.85vmin; height:2.7vmin; }
-    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:2.3vmin; height:3.3vmin; }
-    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:3.3vmin; height:2.3vmin; }
+    .tile.meld-tile { width:6.0vmin; height:8.6vmin; }
+    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:5.4vmin; height:7.7vmin; }
+    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:7.7vmin; height:5.4vmin; }
+    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:4.6vmin; height:6.6vmin; }
+    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:6.6vmin; height:4.6vmin; }
   }
 </style>
 </head>
@@ -980,6 +989,16 @@ let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
 function syncTenpaiBtn(){ $('tenpaiBtn').textContent=tenpaiHintOn?'👂 聽牌提示開':'👂 聽牌提示關'; }
 function waitTaiHtml(w){ if(w.tai===undefined) return '';
   return `<span class="remain">${w.tai}台${w.taiSelf!==undefined&&w.taiSelf!==w.tai?'（自摸'+w.taiSelf+'台）':''}</span>`; }
+// 聽牌提示定位：右緣貼在下家副露區左緣再往左 8px，永遠不擋下家吃碰牌。
+// 下家無副露時副露區寬度為 0、左緣在右邊界附近，提示自然回到右下；
+// 副露越多（最滿五組＋花牌）提示越往左移，寬度同時收斂不超出左邊界。
+function positionTenpaiHint(){
+  const th=$('tenpaiHint'); if(th.style.display==='none') return;
+  const mr=$('meldRight').getBoundingClientRect();
+  const right=Math.max(8, window.innerWidth-mr.left+8);
+  th.style.right=right+'px';
+  th.style.maxWidth=Math.max(150, Math.min(window.innerWidth*0.38, mr.left-16, 360))+'px';
+}
 $('tenpaiBtn').onclick=()=>{ tenpaiHintOn=!tenpaiHintOn;
   localStorage.setItem('mj_tenpai_hint',tenpaiHintOn?'on':'off'); syncTenpaiBtn(); render(); };
 syncTenpaiBtn();
@@ -1680,8 +1699,8 @@ function render(){
   if(view.phase==='handEnd'||view.phase==='gameEnd') renderResult();
   const right=(mySeat+1)%4, top=(mySeat+2)%4, left=(mySeat+3)%4;
   $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false);
-  $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,false);
-  $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,false);
+  $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true);
+  $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,true);
   $('meldTop').innerHTML=meldFlowerHTML(top,'對家');
   $('meldLeft').innerHTML=meldFlowerHTML(left,'上家');
   $('meldRight').innerHTML=meldFlowerHTML(right,'下家');
@@ -1724,21 +1743,19 @@ function render(){
   if(tenpaiHintOn && view.phase==='playing' && canDiscard() && selectedTile!==null){
     th.style.display='flex';
     th.innerHTML=selectedHint
-      ? '<span class="hint-entry active">打'+tileEl(selectedHint.discard,'')+'聽'+
-        selectedHint.waits.map(w=>tileEl(w.tile,'')+
-        `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)).join('')+'</span>'
+      ? '<span class="hint-entry active">打'+tileEl(selectedHint.discard,'')+'聽</span>'+
+        selectedHint.waits.map(w=>'<span class="hint-entry">'+tileEl(w.tile,'')+
+        `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)+'</span>').join('')
       : '<span class="hint-entry active">打'+tileEl(selectedTile,'')+'未聽牌</span>';
   } else if(tenpaiHintOn && view.phase==='playing' && g.myWaits && g.myWaits.length){
     th.style.display='flex';
-    th.innerHTML='<span class="hint-entry">聽牌 '+g.myWaits.map(w=>tileEl(w.tile,'')+
-      `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)).join('')+'</span>';
+    th.innerHTML=g.myWaits.map(w=>
+      '<span class="hint-entry">'+tileEl(w.tile,'')+
+      `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)+'</span>').join('');
   } else th.style.display='none';
-  // 提示面板放大/換行時，把自己棄牌池上移到面板上方，避免互相遮擋
-  const poolB=$('poolBottom');
-  if(th.style.display!=='none'){
-    const r=th.getBoundingClientRect();
-    poolB.style.bottom=(document.documentElement.clientHeight-r.top+8)+'px';
-  } else poolB.style.bottom='';
+  // 提示在自己手牌上方偏右、下家副露左邊，不擋副露與棄牌池；棄牌池維持原位、不上移
+  positionTenpaiHint();
+  $('poolBottom').style.bottom='';
   // 中央
   // 輪次箭頭（基準字元 ▼ 朝下）：rel 0=自己(下) 1=右家(右) 2=對家(上) 3=左家(左)
   const rel=(g.current-mySeat+4)%4;
