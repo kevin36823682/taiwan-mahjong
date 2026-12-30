@@ -272,6 +272,14 @@
   .back.just-drawn.from-top { animation:drawBackTop .45s ease-out; }
   .back.just-drawn.from-right { animation:drawBackRight .45s ease-out; }
   .back.just-drawn.from-left { animation:drawBackLeft .45s ease-out; }
+  /* 補花/槓牌補牌從牌尾（金邊那端）飛入，方向與正常摸牌不同 */
+  .tile.hand-tile.just-drawn.from-tail { animation:drawTileFromTail .5s cubic-bezier(.2,.9,.25,1.15); }
+  @keyframes drawTileFromTail {
+    0% { transform:translate(-64px,-64px) rotate(-10deg) scale(.75); opacity:0; }
+    55% { transform:translate(4px,5px) rotate(2deg) scale(1.04); opacity:1; }
+    100% { transform:translate(0,0) rotate(0) scale(1); opacity:1; } }
+  .back.just-drawn.from-tail { animation:drawBackFromTail .5s ease-out; }
+  @keyframes drawBackFromTail { 0%{transform:translate(-26px,-26px) rotate(-8deg) scale(.7);opacity:0} 100%{transform:none;opacity:1} }
   @keyframes drawBackTop { 0%{transform:translateY(-20px) scale(.75);opacity:0} 100%{transform:none;opacity:1} }
   @keyframes drawBackRight { 0%{transform:translateX(20px) scale(.75);opacity:0} 100%{transform:none;opacity:1} }
   @keyframes drawBackLeft { 0%{transform:translateX(-20px) scale(.75);opacity:0} 100%{transform:none;opacity:1} }
@@ -932,7 +940,7 @@ function highlightTile(){ return hoverTile!==null?hoverTile:selectedTile; }
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
 let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null, lastDiscardSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
-let prevDrawState=null, drawAnimSeat=null, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/開局動畫基準（重連不重播）
+let prevDrawState=null, drawAnimSeat=null, drawAnimFromTail=false, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/開局動畫基準（重連不重播）
 let openingAnimKey='', openingTimers=[];
 let prevViewPhase='', handStartTransition=false; // 由等待室/結算進入新一局才播開局動畫
 let callVoice=localStorage.getItem('mj_call_voice')||'female'; // female | lively | male | deep | off
@@ -1367,6 +1375,7 @@ const RULES_HTML=`
   <ul>
     <li>每局莊家擲三顆骰子。從莊家起依出牌順序數總和家（莊家算第 1 家），數到的那家開他面前的牌牆，再從該家牌牆右邊數總和墩開門。</li>
     <li>開門家同時是東，依出牌順序輪轉南、西、北，決定四家門風與正花；不是見花見字。</li>
+    <li>補花與槓牌補牌一律從牌尾補（金邊那端），正常摸牌從開門處往後摸；開局補花由莊家先、再依序各家。每次補花每張停 1 秒並喊「補花」（連補逐張喊），停頓中不能出牌、倒數不跑，喊完才繼續。</li>
   </ul>
   <table class="info-table"><tr><th>骰子總和</th><th>莊家門風</th><th>莊家正花</th><th>開門牆</th></tr>
     <tr><td>5 / 9 / 13 / 17</td><td>東</td><td>春 / 梅</td><td>莊家</td></tr>
@@ -1909,13 +1918,13 @@ function backsHTML(seat, vert){
   const dir=rel===1?'from-right':(rel===3?'from-left':'from-top');
   let h=`<div class="backs${vert?' vert':''}">`;
   for(let i=0;i<n;i++)
-    h+=`<div class="back${seat===drawAnimSeat&&i===n-1?' just-drawn '+dir:''}"></div>`;
+    h+=`<div class="back${seat===drawAnimSeat&&i===n-1?' just-drawn '+(drawAnimFromTail?'from-tail':dir):''}"></div>`;
   return h+'</div>';
 }
 /* 摸牌動畫偵測：只看公開狀態變化（輪次/牆數/各家張數/自己摸入牌），
    他家不傳牌面。首次載入/重連只建立基準不播；同一狀態重繪不重播。 */
 function detectDrawAnimation(){
-  drawAnimSeat=null;
+  drawAnimSeat=null; drawAnimFromTail=false;
   if(!view || view.phase!=='playing' || !view.game){ prevDrawState=null; return; }
   const g=view.game;
   const cur={hand:g.handNumber,current:g.current,phase:g.turnPhase,wall:g.wallCount,
@@ -1924,7 +1933,7 @@ function detectDrawAnimation(){
   const prev=prevDrawState; prevDrawState=cur;
   if(!prev){ // 重連/首次進入不重播；由等待室/結算開新局則莊家摸牌也播
     if(handStartTransition && g.turnPhase==='discard' &&
-       cur.counts[g.current]===17-3*(cur.melds[g.current]||0)) drawAnimSeat=g.current;
+       cur.counts[g.current]===17-3*(cur.melds[g.current]||0)){ drawAnimSeat=g.current; drawAnimFromTail=!!g.drawFromTail; }
     return; // 開局摸牌聲由開局動畫發，不重複
   }
   const seat=g.current;
@@ -1936,7 +1945,7 @@ function detectDrawAnimation(){
     prev.phase==='discard' && wallDrew && prev.drawn!==cur.drawn;
   if(g.turnPhase==='discard' && cur.counts[seat]===expected &&
      (countDrew || ownReplacement || (turnDrew && wallDrew))){
-    drawAnimSeat=seat;
+    drawAnimSeat=seat; drawAnimFromTail=!!g.drawFromTail; // 補花/槓牌補牌從牌尾飛入
     if(!openingAnimKey) tileClack(0, seat===mySeat?.5:.3, 1.05); // 摸牌一聲（開局動畫期間由動畫發聲）
   }
 }
@@ -1972,8 +1981,13 @@ function maybeDiceRollAnimation(){
   const seatPos=[[50,90],[90,50],[50,12],[10,50]];
   const relOf=seat=>(seat-mySeat+4)%4;
   // 開門點：開門家牌牆上、從該家右邊數 stack 墩的位置（近似牆面座標）
-  const st=Math.min(Math.max(g.opening.stackIndex||0,0),17), f=st/17;
-  const openPos=[[86-72*f,80],[86,16+68*f],[14+72*f,20],[14,84-68*f]][relOf(g.opening.seat)];
+  const st=Math.min(Math.max(g.opening.stackIndex||0,0),17);
+  const posFor=(rel,idx)=>{ const f=idx/17;
+    return [[86-72*f,80],[86,16+68*f],[14+72*f,20],[14,84-68*f]][rel]; };
+  const openPos=posFor(relOf(g.opening.seat),st);
+  // 牌尾在開門前一墩（補花/槓牌補牌從這裡來），跨邊時退到上一邊最後一墩
+  const tailPos=st>0?posFor(relOf(g.opening.seat),st-1)
+    :posFor((relOf(g.opening.seat)+3)%4,17);
   const counts=[0,0,0,0];
   box.className='show rolling';
   box.innerHTML='<div class="opening-title"></div>'+
@@ -1997,9 +2011,10 @@ function maybeDiceRollAnimation(){
     const mk=document.createElement('div'); mk.className='opening-marker';
     mk.style.left=openPos[0]+'%'; mk.style.top=openPos[1]+'%'; box.appendChild(mk);
   });
-  const flyBatch=(seat,tilesHtml,landMs,onLand)=>{
+  const flyBatch=(seat,tilesHtml,landMs,onLand,fromPos)=>{
     const el=document.createElement('div'); el.className='deal-batch';
-    el.innerHTML=tilesHtml; el.style.left=openPos[0]+'%'; el.style.top=openPos[1]+'%';
+    el.innerHTML=tilesHtml; const fp=fromPos||openPos;
+    el.style.left=fp[0]+'%'; el.style.top=fp[1]+'%';
     box.appendChild(el);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       const [x,y]=seatPos[relOf(seat)]; el.style.left=x+'%'; el.style.top=y+'%';
@@ -2031,19 +2046,25 @@ function maybeDiceRollAnimation(){
       counts[g.dealer]+=1; showCount(g.dealer); });
     tileClack(0,.5,1.1);
   });
-  // 補花：有花的各家花牌飛入（花牌公開，四家都顯示牌面）
-  const flowerSeats=[0,1,2,3].filter(seat=>((g.flowers||[])[seat]||[]).length);
+  // 補花：莊家先、依序各家，每張花停 1 秒逐張從牌尾飛入並喊「補花」
+  // （喊聲由伺服器 callEvents 逐張觸發；花牌公開，四家都顯示牌面）
+  const flowerList=[];
+  [0,1,2,3].map(k=>(g.dealer+k)%4).forEach(seat=>{
+    ((g.flowers||[])[seat]||[]).forEach(t=>flowerList.push({seat,tile:t}));
+  });
+  const flowerSeats=[...new Set(flowerList.map(f=>f.seat))];
   const flowerAt=dealtAt+520;
-  if(flowerSeats.length){
-    later(flowerAt,()=>{ title.innerHTML='補花'; });
-    flowerSeats.forEach((seat,i)=>{
-      later(flowerAt+i*160,()=>{
-        flyBatch(seat,g.flowers[seat].map(t=>tileEl(t,'')).join(''),420,null);
-        tileStackSound(Math.min(g.flowers[seat].length,4),.32);
+  if(flowerList.length){
+    later(flowerAt,()=>{ title.innerHTML='補花（牌尾補牌）'; });
+    flowerList.forEach((f,i)=>{
+      later(flowerAt+i*1000,()=>{
+        title.innerHTML='補花（牌尾補牌）';
+        flyBatch(f.seat,tileEl(f.tile,''),420,null,tailPos);
+        tileStackSound(1,.32);
       });
     });
   }
-  later(flowerAt+(flowerSeats.length?flowerSeats.length*160+520:120),()=>{
+  later(flowerAt+(flowerList.length?flowerList.length*1000+520:120),()=>{
     title.innerHTML='開局！';
     tileShuffleSound(420,.34); // 理牌聲：手牌翻開排好
     later(420,()=>endOpeningAnimation());
@@ -2081,11 +2102,12 @@ function poolHTML(seat){
     tileEl(t,'pool-tile',((last&&last.from===seat&&i===discards.length-1)?' last':'')+
       (highlightTile()!==null&&t===highlightTile()?' same-selected':''))).join('');
 }
-function renderWalls(wallCount, opening){
+function renderWalls(wallCount, opening, frontTaken, tailTaken){
   // 透視梯形牌牆：四邊各 18 墩共 72 墩，上邊短、下邊寬、左右斜邊。
-  // 剩牌是連續一段：剩餘墩數 = ceil(wallCount/2)，從開門處往後是空的
-  // （已被抓走），不把剩牌攤滿整圈；72 張時只剩 36 墩 = 半圈，
-  // 必有一家面前整段被抓完。牆尾（補花端）在開門前一墩，金邊標示。
+  // 剩牌是連續一段，兩端都被抓走：摸牌端從開門處往後空、牌尾
+  // （補花/槓牌補牌端）從開門前一墩往回空，不把剩牌攤滿整圈；
+  // 72 張時只剩 36 墩 = 半圈，必有一家面前整段被抓完。
+  // 牌尾下一墩金邊標示，補牌就從金邊那墩拿。
   // stacks 順序：上(左->右) 右(上->下) 下(右->左) 左(下->上)，
   // 每邊第 0 墩 = 該玩家右手邊角落，opening.stackIndex 直接對應。
   const TL=[270,70],TR=[730,70],BR=[820,500],BL=[180,500];
@@ -2115,19 +2137,25 @@ function renderWalls(wallCount, opening){
     }
   });
   const TOTAL=72;
-  const filled=Math.max(0,Math.min(TOTAL,Math.ceil(Math.max(wallCount,0)/2)));
-  const gap=TOTAL-filled;
   let OPEN=13;
   if(opening && typeof opening.seat==='number'){
     const rel=(opening.seat-mySeat+4)%4;
     OPEN=[36,18,0,54][rel]+Math.min(Math.max(opening.stackIndex||0,0),17);
   }
-  const empty=new Set(); for(let k=0;k<gap;k++) empty.add((OPEN+k)%TOTAL);
-  const tail=(OPEN-1+TOTAL)%TOTAL;
-  // 摸牌端第一墩：wallCount 為奇數時只剩底層一張（上層已被摸走），
-  // 畫成明顯矮一層；其餘墩都是上下兩層。
-  const drawEnd=(OPEN+gap)%TOTAL;
-  const singleStack=(wallCount%2===1 && filled>0) ? drawEnd : -1;
+  // 兩端已抓張數（舊伺服器沒送時退回全部算摸牌端）
+  let front=(typeof frontTaken==='number')?frontTaken:Math.max(0,144-wallCount);
+  let tailT=(typeof tailTaken==='number')?tailTaken:0;
+  front=Math.max(0,Math.min(144,front)); tailT=Math.max(0,Math.min(144-front,tailT));
+  const empty=new Set();
+  for(let k=0;k<Math.floor(front/2);k++) empty.add((OPEN+k)%TOTAL);
+  for(let k=0;k<Math.floor(tailT/2);k++) empty.add((OPEN-1-k+TOTAL*2)%TOTAL);
+  // 牌尾下一墩（金邊）：補花/槓牌補牌從這墩拿
+  const tail=(OPEN-1-Math.floor(tailT/2)+TOTAL*2)%TOTAL;
+  const drawEnd=(OPEN+Math.floor(front/2))%TOTAL;
+  // 任一端抓走奇數張，該端第一墩只剩底層一張，畫成矮一層
+  const singleStacks=new Set();
+  if(wallCount>0 && front%2===1) singleStacks.add(drawEnd);
+  if(wallCount>0 && tailT%2===1) singleStacks.add(tail);
   let h='<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">'
     +'<stop offset="0" stop-color="#d7e9ff"/><stop offset=".35" stop-color="#6ea3e8"/>'
     +'<stop offset=".55" stop-color="#3d74c4"/><stop offset="1" stop-color="#1c4480"/></linearGradient>'
@@ -2144,7 +2172,7 @@ function renderWalls(wallCount, opening){
     const rad=st.ang*Math.PI/180;
     const ux=Math.cos(rad), uy=Math.sin(rad);       // 沿牆方向
     const nx=-uy, ny=ux;                            // 朝桌心方向（正面）
-    const layers=(i===singleStack)?1:2;
+    const layers=singleStacks.has(i)?1:2;
     // 墩底陰影
     h+=`<ellipse cx="${(st.cx+3).toFixed(1)}" cy="${(st.cy+st.h*0.55).toFixed(1)}" rx="${(st.w*0.55).toFixed(1)}" ry="${(st.h*0.42).toFixed(1)}" fill="#00000055"/>`;
     // 由下層往上層畫：每層 = 白色正面（厚度 lift）+ 藍色頂面，
@@ -2208,7 +2236,7 @@ function render(){
   $('poolLeft').innerHTML=poolHTML(left);
   $('poolRight').innerHTML=poolHTML(right);
   $('poolBottom').innerHTML=poolHTML(mySeat);
-  try{ renderWalls(g.wallCount, g.opening); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
+  try{ renderWalls(g.wallCount, g.opening, g.wallFrontTaken, g.wallTailTaken); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
   // 自己手牌：摸入牌靠右分開，其餘排序
   const hand=(g.myHand||[]).slice();
   let drawn=null;
@@ -2226,7 +2254,7 @@ function render(){
     (forbidden.includes(t)?' forbidden-tile':'')+
     (tenpaiDiscards.has(t)?' tenpai-discard':'');
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
-    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(drawAnimSeat===mySeat?' just-drawn':'')+tileCls(drawn)):'');
+    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn)):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     // 電腦版：滑鼠/觸控筆停留在手牌上就讓棄牌池與副露相同牌發光，
     // 不必先點選（單擊仍直接出牌）；移開恢復已選取牌的亮框。
@@ -2381,9 +2409,22 @@ function updateTimerBadge(){
     rc.classList.toggle('urgent',(remain||99)<=3); }
 }
 setInterval(updateTimerBadge,100);
+function flowerPaceRemaining(){
+  const fp=view&&view.game&&view.game.flowerPace;
+  if(!fp||!fp.readyAt) return 0;
+  return Math.max(0,fp.readyAt-(Date.now()+serverClockOffset));
+}
+let flowerPaceTimer=null;
+function scheduleFlowerPaceRerender(){
+  // 補花停頓結束時狀態本身沒變，排一個定時重繪把出牌/按鈕放回來
+  const remain=flowerPaceRemaining();
+  clearTimeout(flowerPaceTimer);
+  if(remain>0) flowerPaceTimer=setTimeout(()=>{ lastHash=''; if(view) render(); },remain+30);
+}
 function canDiscard(){
   const g=view&&view.game;
-  return view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat;
+  return view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat &&
+    flowerPaceRemaining()<=0; // 補花停頓中（每張1秒喊補花）先不能出牌
 }
 // 宣告面板顯示是誰打的：相對位置（上家/對家/下家）+ 名字，取自 lastDiscard.from
 function claimFromLabel(tile){
@@ -2421,6 +2462,11 @@ function renderActions(){
     if((g.myWinPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
     if(g.myChowBackBlocked) h+=`<span class="claim-label">同輪不能用同一組搭子吃回來</span>`;
     h+=tileEl(g.lastDiscard.tile,'claim-tile');
+  } else if(view.phase==='playing' && flowerPaceRemaining()>0){
+    const fp=g.flowerPace||{};
+    const who=fp.seat!==undefined&&view.players[fp.seat]?view.players[fp.seat].name:'';
+    h+=`<span class="claim-label">🌸 ${escapeHtml(who)} 補花中…</span>`;
+    scheduleFlowerPaceRerender();
   } else if(canDiscard()){
     if(g.myChowBackBlocked) h+=`<span class="claim-label">上家這張同輪不能吃回來</span>`;
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
@@ -2864,7 +2910,7 @@ function applyView(v){
   // serverNow 每 700ms 輪詢都變，不能算進 hash，否則整桌不斷重繪：
   // 滑鼠按下到放開之間手牌/吃碰按鈕被換掉，click 就消失，要點第二下。
   // 改存時鐘差供倒數計算，狀態沒變就不重繪，按鈕保持同一個元素。
-  const sn=(v.game&&((v.game.timer&&v.game.timer.serverNow)||(v.game.nextHandTimer&&v.game.nextHandTimer.serverNow)));
+  const sn=(v.game&&((v.game.timer&&v.game.timer.serverNow)||(v.game.nextHandTimer&&v.game.nextHandTimer.serverNow)||(v.game.flowerPace&&v.game.flowerPace.serverNow)));
   if(sn) serverClockOffset=sn-Date.now();
   const hash=JSON.stringify(v,(k,val)=>k==='serverNow'?undefined:val);
   if(hash===lastHash) return;
