@@ -17,6 +17,17 @@ const OPENING_ANIM_MS = (() => { const v = Number(process.env.OPENING_ANIM_MS ??
 function openingWaitMs(g, now = Date.now()) {
   return g && g.openingReadyAt ? Math.max(0, g.openingReadyAt - now) : 0;
 }
+// 補花節奏：每補一張花停 1 秒並喊一次「補花」（連補逐張喊，不再只喊一次）。
+// 停頓期間電腦不動作、真人出牌/宣告倒數不跑、真人也不能搶先打牌/自摸/槓/咪機，
+// 等補花喊完才繼續。可用 FLOWER_DELAY_MS 調整（測試縮短，正式預設 1000）。
+const FLOWER_DELAY_MS = (() => { const v = Number(process.env.FLOWER_DELAY_MS ?? 1000);
+  return Number.isFinite(v) && v >= 0 ? v : 1000; })();
+function flowerWaitMs(g, now = Date.now()) {
+  return g && g.flowerReadyAt ? Math.max(0, g.flowerReadyAt - now) : 0;
+}
+function paceWaitMs(g, now = Date.now()) {
+  return Math.max(openingWaitMs(g, now), flowerWaitMs(g, now));
+}
 const rooms = new Map();
 const WINDS = ['東', '南', '西', '北'];
 const TILE_NAMES = [];
@@ -660,6 +671,32 @@ function callEvent(room, seat, text) {
 }
 /* 棄牌牌名事件佇列：打太快時 700ms 輪詢可能只看到最後一張 lastDiscard，
    每張棄牌都留序號事件，前端依序排隊唸牌名，不漏唸。 */
+/* 補花喊聲排程：每張花間隔 FLOWER_DELAY_MS 喊一次「補花」。
+   第一張立即喊（startDelayMs=0 時），之後每隔 1 秒喊下一張；
+   開局補花則配合開局動畫的補花階段時間點逐張喊。
+   守衛：換局/結算後不再喊，避免舊喊聲漏進下一局。 */
+function scheduleFlowerCalls(room, seat, count, startDelayMs = 0) {
+  const g = room.game;
+  for (let i = 0; i < count; i++) {
+    const delay = startDelayMs + i * FLOWER_DELAY_MS;
+    if (delay <= 0) { callEvent(room, seat, '補花'); continue; }
+    const handNumber = g.handNumber;
+    setTimeout(() => {
+      if (room.game === g && room.phase === 'playing' && g.handNumber === handNumber)
+        callEvent(room, seat, '補花');
+    }, delay).unref?.();
+  }
+}
+/* 設定補花停頓：count 張花停 count 秒，期間 paceWaitMs 擋住電腦/倒數/真人動作 */
+function paceFlowers(room, seat, count) {
+  if (!count) return;
+  const g = room.game;
+  const readyAt = Date.now() + count * FLOWER_DELAY_MS;
+  if (!g.flowerReadyAt || readyAt > g.flowerReadyAt) {
+    g.flowerReadyAt = readyAt;
+    g.flowerPace = { seat, count, readyAt };
+  }
+}
 function discardEvent(room, seat, tile) {
   const g = room.game;
   g.discardSeq = (g.discardSeq || 0) + 1;
@@ -680,7 +717,7 @@ function startGame(room) {
   room.game = {
     dealer: 0, dealerStreak: 0, windRound: 0, handNumber: 1,
     scores: [0, 0, 0, 0], endSummaryViewed: [false,false,false,false],
-    wall: [], hands: [[], [], [], []], melds: [[], [], [], []],
+    wall: [], wallFrontTaken: 0, wallTailTaken: 0, hands: [[], [], [], []], melds: [[], [], [], []],
     discards: [[], [], [], []], flowers: [[], [], [], []],
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
@@ -693,33 +730,88 @@ function startGame(room) {
   startHand(room);
 }
 
+/* 牌牆雙端模型：g.wall 是剩餘連續一段，陣列尾端 = 摸牌端下一張（pop），
+   陣列開頭 = 牌尾下一張（shift）。正常摸牌/發牌從摸牌端；補花與槓牌
+   （明槓/補槓/暗槓）補牌一律從牌尾，連補到花也繼續從牌尾補。
+   wallFrontTaken/wallTailTaken 是公開張數，前端據此畫兩端被抓走的墩。 */
+function takeFrontTile(g) {
+  g.wallFrontTaken = (g.wallFrontTaken || 0) + 1;
+  return g.wall.pop();
+}
+function takeTailTile(g) {
+  g.wallTailTaken = (g.wallTailTaken || 0) + 1;
+  return g.wall.shift();
+}
 function drawTile(room, seat, source = 'draw') {
   const g = room.game;
   let src = source, flowerCount = 0;
-  // 摸牌（含補花：花放一旁，從牌尾補；補花補進來的牌自摸算槓上開花）
+  let fromTail = source === 'kong'; // 槓牌補牌直接從牌尾
   while (g.wall.length > 0) {
-    const t = g.wall.pop();
+    const t = fromTail ? takeTailTile(g) : takeFrontTile(g);
     if (t >= 34) {
       clearPassLocks(g, seat); // 摸花補花解除過水碰/過水胡
       flowerCount++;
       g.flowers[seat].push(t);
       log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[t]);
       if (src === 'draw') src = 'flower';
+      fromTail = true; // 補花補牌從牌尾，連花也繼續牌尾
       continue;
     }
     g.hands[seat].push(t);
-    // 補花喊聲：自己與他家都唸「補花」（一次摸牌連補多張花只喊一次，避免連珠炮；
-    // 發牌階段各家補花不喊，避免開局四家花聲疊在一起）。喊牌關由前端 speak 跳過。
-    if (flowerCount && source !== 'deal') callEvent(room, seat, '補花');
+    if (flowerCount && source !== 'deal') {
+      paceFlowers(room, seat, flowerCount); // 每張花停 1 秒
+      scheduleFlowerCalls(room, seat, flowerCount); // 逐張喊補花
+    }
     if (src !== 'deal') {
       g.drawCounts[seat]++;
-      g.drawnInfo = { seat, tile: t, source: src, wallAfter: g.wall.length,
+      g.drawnInfo = { seat, tile: t, source: src, fromTail, wallAfter: g.wall.length,
         drawNumber: g.drawCounts[seat], discardCount: g.discardCount, anyOpenMeld: g.anyOpenMeld };
     }
     return t;
   }
-  if (flowerCount && source !== 'deal') callEvent(room, seat, '補花');
+  if (flowerCount && source !== 'deal') {
+    paceFlowers(room, seat, flowerCount);
+    scheduleFlowerCalls(room, seat, flowerCount);
+  }
   return null;
+}
+/* 開局補花：發牌先不補，莊家多摸後由莊家先補、再依序下家/對家/上家，
+   每家把手上花牌逐張從牌尾補（補到花再從牌尾補），補完才換下一家。
+   莊家摸入牌若是花，補進來的牌就是摸入牌（自摸算槓上開花）。 */
+function openingFlowerReplacement(room) {
+  const g = room.game;
+  let dealerDrawn = g.drawnTile, dealerDrawnFromFlower = false;
+  const flowerCounts = [0, 0, 0, 0]; // 各家開局補花張數（逐張延遲喊聲用）
+  for (let k = 0; k < 4; k++) {
+    const seat = (g.dealer + k) % 4;
+    let i = 0;
+    while (i < g.hands[seat].length) {
+      const t = g.hands[seat][i];
+      if (t < 34) { i++; continue; }
+      g.hands[seat].splice(i, 1);
+      g.flowers[seat].push(t); flowerCounts[seat]++;
+      log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[t]);
+      const isDealerDrawn = seat === g.dealer && t === dealerDrawn &&
+        g.hands[seat].filter(x => x === t).length < 1;
+      let repl = takeTailTile(g);
+      while (repl !== undefined && repl >= 34) {
+        g.flowers[seat].push(repl); flowerCounts[seat]++;
+        log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[repl]);
+        repl = takeTailTile(g);
+      }
+      if (repl === undefined) break;
+      g.hands[seat].push(repl);
+      if (isDealerDrawn) { dealerDrawn = repl; dealerDrawnFromFlower = true; }
+    }
+  }
+  g.drawnTile = dealerDrawn;
+  g.drawCounts[g.dealer]++;
+  g.drawnInfo = { seat: g.dealer, tile: dealerDrawn,
+    source: dealerDrawnFromFlower ? 'flower' : 'initial', fromTail: dealerDrawnFromFlower,
+    wallAfter: g.wall.length, drawNumber: g.drawCounts[g.dealer],
+    discardCount: g.discardCount, anyOpenMeld: g.anyOpenMeld };
+  g.openingFlowerCounts = flowerCounts;
+  return dealerDrawn;
 }
 /* 自摸時機台旗標：海底撈月/槓上開花（無天胡/地胡） */
 function selfDrawContext(room, seat) {
@@ -738,6 +830,7 @@ function startHand(room) {
   g.dice = rolled.dice;
   g.opening = rolled.opening;
   g.wall = buildWall();
+  g.wallFrontTaken = 0; g.wallTailTaken = 0; // 牌牆雙端：正常摸牌走前端、補花/槓牌補牌走牌尾
   g.hands = [[], [], [], []];
   g.melds = [[], [], [], []];
   g.discards = [[], [], [], []];
@@ -760,17 +853,33 @@ function startHand(room) {
   g.chowBackLocks = [[],[],[],[]]; // 同輪吃回鎖：棄牌當下與棄牌成順的搭子組合，本輪不可用同一搭子吃
   g.winPassLocks = [[],[],[],[]]; // 過水胡：過胡時整組聽牌在解除前都不可再胡
   g.endSummaryViewed = [false,false,false,false]; // 最後一局先看胡牌結算，按下一步才看總結（各家獨立、伺服器同步）
-  // 發牌 16 張（含補花）
+  // 發牌 16 張（先不補花，花牌留在手上，摸牌端依序抓）
   for (let i = 0; i < 16; i++)
-    for (let s = 0; s < 4; s++) drawTile(room, s, 'deal');
-  for (let s = 0; s < 4; s++) sortHand(g.hands[s]);
+    for (let s = 0; s < 4; s++) g.hands[s].push(takeFrontTile(g));
   // 莊家多摸一張先打
   g.current = g.dealer;
   g.ownTurnCounts[g.dealer]++;
-  const t = drawTile(room, g.dealer, 'initial');
-  g.drawnTile = t;
+  g.drawnTile = takeFrontTile(g);
+  g.hands[g.dealer].push(g.drawnTile);
+  // 開局補花：莊家先、依序各家，補牌從牌尾
+  openingFlowerReplacement(room);
+  for (let s = 0; s < 4; s++) sortHand(g.hands[s]);
   g.turnPhase = 'discard';
-  g.openingReadyAt = Date.now() + OPENING_ANIM_MS; // 電腦等開局動畫播完才動作
+  g.flowerReadyAt = null; g.flowerPace = null;
+  // 開局補花逐張停 1 秒喊「補花」：配合前端動畫補花階段（約開局後 4.25 秒起，
+  // 莊家先、依序各家、每張間隔 1 秒），開局等待同步拉長到喊完才開始打。
+  const openingFlowers = (g.openingFlowerCounts || []).reduce((a, b) => a + b, 0);
+  g.openingReadyAt = Date.now() + (OPENING_ANIM_MS > 0
+    ? Math.max(OPENING_ANIM_MS, 5600 + openingFlowers * FLOWER_DELAY_MS)
+    : 0); // 電腦等開局動畫＋補花喊完才動作
+  if (openingFlowers) {
+    let at = OPENING_ANIM_MS > 0 ? 4250 : 0;
+    for (let k = 0; k < 4; k++) {
+      const seat = (g.dealer + k) % 4;
+      const count = (g.openingFlowerCounts || [])[seat] || 0;
+      if (count) { scheduleFlowerCalls(room, seat, count, at); at += count * FLOWER_DELAY_MS; }
+    }
+  }
   g._openingDiscardTimer = null; g._openingClaimsTimer = null;
   room.phase = 'playing';
   log(room, `${WINDS[g.windRound]}圈第${g.handNumber}局，莊家 ${room.players[g.dealer].name}` +
@@ -845,8 +954,8 @@ function armDiscardTimer(room) {
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
   const seat = g.current;
   if (!room.players[seat] || room.players[seat].bot) { clearGameTimer(room, 'discard'); return; }
-  const wait = openingWaitMs(g);
-  if (wait > 0) { // 開局動畫期間不跑出牌倒數，播完才開始計時
+  const wait = paceWaitMs(g);
+  if (wait > 0) { // 開局動畫/補花停頓期間不跑出牌倒數，結束才開始計時
     clearGameTimer(room, 'discard');
     if (!g._openingDiscardTimer) {
       g._openingDiscardTimer = setTimeout(() => {
@@ -884,8 +993,8 @@ function timeoutClaims(room) {
 }
 function armClaimsTimer(room, claims) {
   const g = room.game;
-  const wait = openingWaitMs(g);
-  if (wait > 0) { // 有人搶先打牌時，宣告倒數同樣等開局動畫播完才開始
+  const wait = paceWaitMs(g);
+  if (wait > 0) { // 宣告倒數同樣等開局動畫/補花停頓結束才開始
     clearGameTimer(room, 'claims');
     if (!g._openingClaimsTimer) {
       g._openingClaimsTimer = setTimeout(() => {
@@ -916,17 +1025,18 @@ function maybeAutoMiji(room) {
   if (canSelfWin(room, seat)) return; // 等玩家按自摸
   const tile = g.drawnTile;
   setTimeout(() => {
-    if (room.phase === 'playing' && room.game === g && g.turnPhase === 'discard' && g.current === seat)
-      doDiscard(room, seat, tile);
-  }, 700);
+    if (room.phase !== 'playing' || room.game !== g || g.turnPhase !== 'discard' || g.current !== seat) return;
+    if (paceWaitMs(g) > 0) { maybeAutoMiji(room); return; } // 補花停頓中，等喊完再自動摸打
+    doDiscard(room, seat, tile);
+  }, 700 + paceWaitMs(g));
 }
 
 /* 牌牆只剩留16張時仍可暗槓/補槓，但不補牌、不能槓上自摸，
    槓成立後不打牌、直接流局。補摸若先摸到花牌還要再補一張，
    連花牌一起算；補完會低於16張時同樣不補牌、槓後直接流局。 */
 function canKongReplacement(g) {
-  let i = g.wall.length - 1, flowers = 0;
-  while (i >= 0 && g.wall[i] >= 34) { flowers++; i--; }
+  let i = 0, flowers = 0; // 槓牌補牌從牌尾（陣列開頭），連花一起算
+  while (i < g.wall.length && g.wall[i] >= 34) { flowers++; i++; }
   return g.wall.length - flowers - 1 >= 16;
 }
 function selfKongOptions(room, seat) {
@@ -1357,7 +1467,7 @@ function finishHand(room, dealerStays) {
   const g = room.game;
   if (g.result) {
     g.result.allHands = settlementAllHands(room);
-    // 結算剩餘牌牆：摸牌是從 wall 尾端 pop，所以反轉後第一張就是下一張會摸到的牌；
+    // 結算剩餘牌牆：反轉後第一張是摸牌端下一張、最後一張是牌尾下一張；
     // 只附在 result，playerView 進行中不送 result，不會提前洩漏牌牆。
     g.result.remainingWall = (g.wall || []).slice().reverse();
   }
@@ -1480,7 +1590,7 @@ function scheduleBotAct(room, seat, delay) {
 function botActNow(room, seat) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard' || g.current !== seat) return;
-  const wait = openingWaitMs(g);
+  const wait = paceWaitMs(g);
   if (wait > 0) { scheduleBotAct(room, seat, wait + BOT_DELAY); return; }
   try {
     if (canSelfWin(room, seat)) { // 明槓前已聽牌被擋時不自摸，往下打牌
@@ -1522,7 +1632,7 @@ function maybeBotAct(room) {
   const seat = g.current;
   if (!room.players[seat].bot) { armDiscardTimer(room); return; }
   clearGameTimer(room, 'discard');
-  const wait = openingWaitMs(g);
+  const wait = paceWaitMs(g);
   g._botTurnSince = Date.now() + wait; g._botTurnSeat = seat;
   g._botTurnKey = [g.handNumber, g.discardCount, seat, g.hands[seat].length,
     g.melds[seat].length, g.wall.length].join('|');
@@ -1543,7 +1653,7 @@ function watchdogTick() {
         else if (g.nextHandDeadline && now >= g.nextHandDeadline) startNextHand(room, true);
         continue;
       }
-      if (room.phase !== 'playing' || openingWaitMs(g, now) > 0) continue; // 開局動畫中不催電腦/倒數
+      if (room.phase !== 'playing' || paceWaitMs(g, now) > 0) continue; // 開局動畫/補花停頓中不催電腦/倒數
       if (g.turnPhase === 'discard' && room.players[g.current] && room.players[g.current].bot) {
         if (!g._botTurnSince) { g._botTurnSince = now; g._botTurnSeat = g.current; }
         else if (now - g._botTurnSince > 4000) {
@@ -1581,8 +1691,8 @@ setInterval(watchdogTick, 1000).unref();
 function botClaim(room, seat) {
   const g = room.game;
   if (!g.claims || !g.claims[seat] || g.claims[seat].response) return;
-  const wait = openingWaitMs(g);
-  if (wait > 0) { // 開局動畫未播完，電腦宣告也等播完
+  const wait = paceWaitMs(g);
+  if (wait > 0) { // 開局動畫/補花停頓未結束，電腦宣告也等結束
     if (!g.claims[seat]._openingRetry) {
       g.claims[seat]._openingRetry = true;
       setTimeout(() => botClaim(room, seat), wait + BOT_DELAY * 0.8).unref?.();
@@ -1752,6 +1862,8 @@ function playerView(room, seat, now = Date.now()) {
     view.game = {
       dealer: g.dealer, dealerStreak: g.dealerStreak, windRound: g.windRound,
       handNumber: g.handNumber, scores: g.scores, wallCount: g.wall.length,
+      wallFrontTaken: g.wallFrontTaken || 0, wallTailTaken: g.wallTailTaken || 0,
+      drawFromTail: !!(g.drawnInfo && g.drawnInfo.fromTail),
       dice: g.dice, opening: g.opening,
       seatWinds: [0, 1, 2, 3].map(s => seatWindOf(g, s)),
       grabSeats: g.grabSeats, grabId: g.grabId,
@@ -1779,6 +1891,8 @@ function playerView(room, seat, now = Date.now()) {
         !(g.miji && g.miji[seat]) && isChowBackBlocked(g, seat, g.hands[seat], g.lastDiscard.tile)),
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
+      flowerPace: (g.flowerPace && flowerWaitMs(g, now) > 0)
+        ? { ...g.flowerPace, serverNow: now } : null, // 補花停頓中（前端顯示補花中、停用出牌）
       mijiEvent: g.mijiEvent || null, callEvent: g.callEvent || null,
       callEvents: Array.isArray(g.callEvents) ? g.callEvents.slice() : (g.callEvent ? [g.callEvent] : []),
       discardEvents: Array.isArray(g.discardEvents) ? g.discardEvents.slice() : [],
@@ -1899,6 +2013,9 @@ function handleAction(room, seat, body) {
     g.selectedTiles[seat] = (t !== null && g.hands[seat] && g.hands[seat].includes(t)) ? t : null;
     return { ok: true };
   }
+  if (['discard', 'selfWin', 'selfKong', 'miji'].includes(type) &&
+      flowerWaitMs(g) > 0 && g.current === seat)
+    return { error: '補花中，請稍等' }; // 每張花停 1 秒喊完才可動作
   if (type === 'miji') {
     if (!declareMiji(room, seat, Number(body.tile)))
       return { error: '現在不能咪機（須門清且桌上無人吃碰槓、前8次摸打內、打出後聽牌）' };
@@ -2098,4 +2215,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, rooms, maskedMelds, isWinning, calcTai, concealedPungCount, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, chowBackLockCombos, isChowBackComboLocked, allowedChowCombos, isChowBackBlocked, chowCombos, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, canKongReplacement, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, discardEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot, OPENING_ANIM_MS, openingWaitMs, botClaim };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, concealedPungCount, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, chowBackLockCombos, isChowBackComboLocked, allowedChowCombos, isChowBackBlocked, chowCombos, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, openingFlowerReplacement, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, canKongReplacement, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, discardEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot, OPENING_ANIM_MS, openingWaitMs, FLOWER_DELAY_MS, flowerWaitMs, paceWaitMs, botClaim };
