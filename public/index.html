@@ -1262,6 +1262,17 @@ let wantFullscreen=localStorage.getItem('mj_fullscreen')!=='off';
 const isTouchMobile=isIOS
   ||/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent)
   ||(navigator.maxTouchPoints>0&&window.matchMedia('(pointer: coarse)').matches);
+/* iOS Safari 的 click 是 MouseEvent，沒有 pointerType，不能只靠
+   e.pointerType 判斷是不是手指（會誤判成滑鼠單擊直接出牌）。
+   手牌 pointerdown／touchstart 先記下實際輸入方式，click 再用它判斷；
+   手機裝置且 click 沒帶 mouse／pen 也一律當觸控，先選取再點一次出牌。 */
+let lastHandPointerType='', lastHandPointerAt=0;
+function noteHandPointer(type){ lastHandPointerType=type||''; lastHandPointerAt=Date.now(); }
+function isTouchTap(e){
+  if(e.pointerType==='touch') return true;
+  if(Date.now()-lastHandPointerAt<1500 && lastHandPointerType==='touch') return true;
+  return isTouchMobile && e.pointerType!=='mouse' && e.pointerType!=='pen';
+}
 let fsAttempting=false;
 function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen'; }
 function syncFsBtn(){
@@ -2394,6 +2405,8 @@ function render(){
       if(e.pointerType==='touch') return;
       if(hoverTile===Number(el.dataset.tile)){ hoverTile=null; applyTileHighlight(); }
     };
+    el.onpointerdown=e=>noteHandPointer(e.pointerType);
+    el.ontouchstart=()=>noteHandPointer('touch'); // 舊版 iOS Safari 無 Pointer Events 時的備援
     el.onclick=e=>{
       const t=Number(el.dataset.tile);
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
@@ -2402,7 +2415,7 @@ function render(){
       // 手機觸控保留先選取看聽牌提示/亮框、再點一次出牌，避免誤觸。
       const mijiChoice=canDiscard() && g.canDeclareMiji && !(g.melds||[]).some(m=>(m||[]).length) &&
         (g.myDiscardHints||[]).some(x=>x.discard===t);
-      if(canDiscard() && e.pointerType!=='touch' && !mijiChoice){ doDiscard(t); return; }
+      if(canDiscard() && !isTouchTap(e) && !mijiChoice){ doDiscard(t); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
       else if(selectedTile===t){ selectedTile=null; syncSelectedTile(null); render(); } // 再點一次取消選取，棄牌池與副露亮框清除
       else { selectedTile=t; syncSelectedTile(t); beep(660,.05); render(); }
