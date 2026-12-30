@@ -119,59 +119,75 @@
 
   /* 四邊座位區 */
   #seatTop { top:calc(var(--sat) + 8px); left:50%; transform:translateX(-50%); max-width:min(46vw,520px); }
-  /* 左右名牌貼安全區內側錨定並加寬，完整顯示莊徽章＋名字＋分數，不截斷、不貼邊 */
-  #seatLeft .pname, #seatRight .pname { max-width:min(26vw,360px); overflow:visible; }
-  #seatLeft { left:calc(var(--sal) + 10px); top:52%; transform:translateY(-50%);
-    max-width:min(26vw,360px); z-index:5; align-items:flex-start; }
-  #seatRight { right:calc(var(--sar) + 10px); top:42%; transform:translateY(-50%);
-    max-width:min(26vw,360px); z-index:5; align-items:flex-end; }
-  #seatLeft .backs, #seatRight .backs { align-self:center; }
+  /* 名牌文字朝向各家：自己直立、對家倒置180、上家右轉90（面朝東）、下家左轉90（面朝西），
+     與各家副露牌面方向一致。左右名牌沿桌邊直向排列，完整顯示莊徽章＋名字＋分數，
+     位置在中段、避開四角副露區；牌背移到名牌內側橫向短列，不與名牌重疊。 */
+  #seatTop .pname { transform:rotate(180deg); }
+  #seatLeft .pname, #seatRight .pname { max-width:min(30dvh,300px); font-size:clamp(11px,1.9vmin,15px); overflow:visible;
+    position:absolute; top:50%; white-space:nowrap; }
+  #seatLeft { left:calc(var(--sal) + 6px); top:48%; transform:translateY(-50%);
+    width:44px; height:min(52dvh,380px); z-index:5; }
+  #seatRight { right:calc(var(--sar) + 6px); top:48%; transform:translateY(-50%);
+    width:44px; height:min(52dvh,380px); z-index:5; }
+  #seatLeft .pname { left:50%; transform:translate(-50%,-50%) rotate(90deg); }
+  #seatRight .pname { left:50%; transform:translate(-50%,-50%) rotate(-90deg); }
+  #seatLeft .miji-badge, #seatRight .miji-badge { position:absolute; top:50%; white-space:nowrap; }
+  #seatLeft .miji-badge { left:calc(50% + 38px); transform:translate(-50%,-50%) rotate(90deg); }
+  #seatRight .miji-badge { left:calc(50% - 38px); transform:translate(-50%,-50%) rotate(-90deg); }
+  #seatTop .miji-badge { transform:rotate(180deg); }
+  /* 左右家牌背：名牌內側（往桌心）橫向短列，垂直置中，不穿過副露區、不壓名牌 */
+  #seatLeft .backs, #seatRight .backs { position:absolute; top:50%; flex-direction:row;
+    transform:translateY(-50%); }
+  #seatLeft .backs { left:calc(100% + 26px); }
+  #seatRight .backs { right:calc(100% + 26px); }
+  #seatLeft .back, #seatRight .back { width:clamp(7px,1.35vmin,12px); height:clamp(11px,2.1vmin,19px); }
   #seatBottom { left:50%; bottom:calc(var(--handH) + 2.4vmin); transform:translateX(-50%);
     flex-direction:row; align-items:center; gap:10px; z-index:9; }
   #seatBottom .pname { background:#000000b8; }
   #seatBottom .pname.turn { background:#f5b301; color:#3a2a00;
     box-shadow:0 0 22px #f5b301cc; border-color:#ffe27a; }
-  /* 副露（吃/碰/槓）：各家最左手邊，角落保留區互不重疊、不擋棄牌/手牌/名牌/牌牆。
-     不旋轉，邊界可預測；每區寬度容 3 組/列，5 組最多 2 列＋花牌 1 列。 */
-  .meldbox { position:absolute; z-index:4; display:flex; flex-direction:column; gap:4px;
-    width:fit-content; max-width:min(500px,46vmin,27vw); pointer-events:none; }
-  /* 副露區標籤＋底色：自己（左下金色）與下家（右下藍色）不再左右鏡像混淆，
-     四家各有位置標籤（自己/下家/對家/上家＋名字）與不同底色邊框。 */
-  .meldbox:not(:empty) { padding:5px 7px; border-radius:12px; border:2px solid #ffffff55;
-    background:#00000038; box-shadow:0 4px 14px #0007; backdrop-filter:blur(2px); }
-  .meld-label { align-self:flex-start; max-width:100%; overflow:hidden; text-overflow:ellipsis;
-    white-space:nowrap; font-size:clamp(11px,1.9vmin,15px); font-weight:900; line-height:1.25;
-    padding:2px 9px; border-radius:99px; background:#ffffffdd; color:#17352a;
-    box-shadow:0 2px 6px #0008; }
-  #myMelds:not(:empty) { background:#f5b3012e; border-color:#ffd54d; }
-  #myMelds .meld-label { background:#ffd54d; color:#3a2a00; }
-  #meldRight:not(:empty) { background:#0284c73d; border-color:#38bdf8; }
-  #meldRight .meld-label { align-self:flex-end; background:#38bdf8; color:#082f49; }
-  #meldLeft:not(:empty) { background:#7c3aed33; border-color:#c4b5fd; }
-  #meldLeft .meld-label { background:#c4b5fd; color:#2e1065; }
-  #meldTop:not(:empty) { background:#db277733; border-color:#f9a8d4; }
-  #meldTop .meld-label { background:#f9a8d4; color:#500724; }
-  .meldbox .melds { justify-content:flex-start; max-width:100%; flex-wrap:wrap; }
-  .meldbox .flowers { max-width:100%; }
-  .meldbox .flowers { justify-content:flex-start; flex-wrap:wrap; }
-  /* 自己（面朝北）：左手邊 = 畫面左邊，左下角、手牌上方 */
-  #myMelds { left:calc(var(--sal) + 10px); max-width:calc(27vw - var(--sal)); bottom:calc(var(--handH) + 6px); z-index:6; align-items:flex-start; }
+  /* 副露（吃/碰/槓）：放在各家自己的左手邊，一組一行、花牌另外一行，
+     牌面朝向各家（自己直立、對家倒置180、上家右轉90、下家左轉90），無框無標籤。
+     自己左下、對家左邊=畫面右上、上家左邊=畫面上方(左上)、下家左邊=畫面下方(右下)。 */
+  .meldbox { position:absolute; z-index:14; display:flex; gap:3px; width:fit-content;
+    pointer-events:none; }
+  .meldbox .meld { flex-wrap:nowrap; flex:none; }
+  .meldbox .flowers { flex-wrap:nowrap; flex:none; }
+  /* 自己（面朝北，左=畫面左）：左下角手牌上方，組與組上下疊，一組一行 */
+  #myMelds { left:calc(var(--sal) + 6px); bottom:calc(var(--handH) + 4px); z-index:14;
+    flex-direction:column; align-items:flex-start; }
+  #myMelds .melds { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }
+  #myMelds .meld, #myMelds .flowers { flex-direction:row; }
   #myFlowers { display:none; }
-  /* 對家：他的最左手邊 = 畫面右上，但往中央靠（名牌右側、工具列之下），
-     單列排開看得清楚，不再擠在右上角小小一團 */
-  #meldTop { top:calc(var(--sat) + 7dvh); left:calc(50% + 25vmin); max-width:min(900px,84vmin,calc(50vw - 25vmin - var(--sar) - 12px)); align-items:flex-start; }
-  #meldTop .melds, #meldTop .flowers { justify-content:flex-start; flex-wrap:wrap; }
-  /* 上家（左家，面朝東）：他的左手邊 = 畫面上方，放在左上保留區
-     （房間碼之下、上家名牌/牌背之上），窄區每列 2 組避免碰到棄牌池 */
-  #meldLeft { left:calc(var(--sal) + 10px); top:calc(var(--sat) + 92px); max-width:min(360px,34vmin,calc(22vw - var(--sal))); align-items:flex-start; }
-  /* 下家（右家，面朝西）：他的左手邊 = 畫面下方，放在右下保留區
-     （自己手牌上方、下家名牌/牌背之下），窄區每列 2 組避免碰到棄牌池 */
-  #meldRight { right:calc(var(--sar) + 10px); bottom:calc(var(--handH) + 6px);
-    max-width:min(360px,34vmin,calc(22vw - var(--sar)),calc(100dvw - var(--sal) - var(--sar) - 20px)); align-items:flex-end; }
-  #meldRight .melds, #meldRight .flowers { justify-content:flex-end; }
-  /* 四家副露都放大看得清楚；對家/右家距離遠再大一級 */
-  #meldTop .tile.meld-tile, #meldRight .tile.meld-tile { width:5.3vmin; height:7.6vmin; }
-  #meldTop .tile.flower-tile, #meldRight .tile.flower-tile { width:4.4vmin; height:6.3vmin; }
+  /* 對家（面朝南，左=畫面右）：右上角設定鈕之下，組與組上下疊，一組一行，
+     行內由對家視角左到右 = 畫面右到左 */
+  #meldTop { right:calc(var(--sar) + 6px); top:calc(var(--sat) + 48px);
+    flex-direction:column; align-items:flex-end; }
+  #meldTop .melds { display:flex; flex-direction:column; gap:3px; align-items:flex-end; }
+  #meldTop .meld, #meldTop .flowers { flex-direction:row-reverse; }
+  /* 上家（面朝東，左=畫面上）：左上房號列之下；一行在畫面是直向一列，
+     組與組往畫面右邊（往桌心）並排，花牌另外一列 */
+  #meldLeft { left:calc(var(--sal) + 6px); top:calc(var(--sat) + 48px);
+    flex-direction:row; align-items:flex-start; }
+  #meldLeft .melds { display:flex; flex-direction:row; gap:3px; align-items:flex-start; }
+  #meldLeft .meld, #meldLeft .flowers { flex-direction:column; }
+  /* 下家（面朝西，左=畫面下）：右下手牌上方；一行在畫面是直向一列，
+     行內由下家視角左到右 = 畫面下到上，組與組往畫面左邊（往桌心）並排 */
+  #meldRight { right:calc(var(--sar) + 6px); bottom:calc(var(--handH) + 4px);
+    flex-direction:row-reverse; align-items:flex-end; }
+  #meldRight .melds { display:flex; flex-direction:row-reverse; gap:3px; align-items:flex-end; }
+  #meldRight .meld, #meldRight .flowers { flex-direction:column-reverse; }
+  /* 副露縮小貼四角：五組槓＋八張花牌全滿時，自己/對家區約 20.8x25.6vmin、
+     上/下家區約 25.6x20.8vmin，只占四個角落，不擋棄牌池、名牌、牌牆與手牌 */
+  #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:3.0vmin; height:4.3vmin; }
+  #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:2.5vmin; height:3.55vmin; }
+  #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:4.3vmin; height:3.0vmin; }
+  #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:3.55vmin; height:2.5vmin; }
+  #meldTop .tile svg { transform:rotate(180deg); }
+  #meldLeft .tile svg, #meldRight .tile svg { width:calc(100% * 3.0 / 4.3); height:auto; aspect-ratio:1/1.44; flex:none; }
+  #meldLeft .tile.flower-tile svg, #meldRight .tile.flower-tile svg { width:calc(100% * 2.5 / 3.55); }
+  #meldLeft .tile svg { transform:rotate(90deg); }
+  #meldRight .tile svg { transform:rotate(-90deg); }
 
   /* 牌牆：等比例 SVG 方環（meet 不拉伸，置中於桌面上方） */
   #wallSvg { position:absolute; left:50%; top:0; transform:translateX(-50%);
@@ -230,14 +246,14 @@
   #tenpaiHint .hint-entry.active { background:#ffcf3f; color:#3a2a00;
     border-color:#fff3b0; box-shadow:0 0 14px #ffcf3f99; }
   #tenpaiHint .hint-entry.active .remain { color:#3a2a00; }
-  /* 中央只留輪次箭頭與自己的倒數；骰子＋圈風/第幾位莊移到左上角房號下方 */
+  /* 中央只留輪次箭頭與自己的倒數；骰子＋圈風/第幾位莊與房號同一列（房號右邊） */
   #center { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); z-index:5;
     display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none;
     max-width:min(280px,40vw); }
-  #diceInfo { position:absolute; top:calc(48px + var(--sat)); left:calc(6px + var(--sal)); z-index:30;
+  #diceInfo { position:absolute; top:calc(6px + var(--sat)); left:calc(196px + var(--sal)); z-index:30;
     display:none; align-items:center; gap:7px; pointer-events:none;
     background:#00000077; border:1px solid #ffffff2e; border-radius:10px;
-    padding:4px 10px; box-shadow:0 2px 8px #0007; white-space:nowrap; }
+    padding:5px 10px; box-shadow:0 2px 8px #0007; white-space:nowrap; }
   .dice { display:inline-flex; gap:3px; }
   .dice svg { width:clamp(20px,3.2vmin,26px); height:clamp(20px,3.2vmin,26px); }
   .dice-round { font-size:clamp(12px,2vmin,15px); font-weight:800; color:#ffe28a; white-space:nowrap; }
@@ -460,8 +476,10 @@
     .tile.pool-tile { width:5.3vmin; height:7.5vmin; }
     .tile.meld-tile { width:4.5vmin; height:6.5vmin; }
     .tile.flower-tile { width:3.7vmin; height:5.3vmin; }
-    #meldTop .tile.meld-tile, #meldRight .tile.meld-tile { width:5.0vmin; height:7.2vmin; }
-    #meldTop .tile.flower-tile, #meldRight .tile.flower-tile { width:4.1vmin; height:5.9vmin; }
+    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:2.7vmin; height:3.85vmin; }
+    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:3.85vmin; height:2.7vmin; }
+    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:2.3vmin; height:3.3vmin; }
+    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:3.3vmin; height:2.3vmin; }
     #poolLeft { left:31%; top:50.5%; }
     #poolRight { right:28.5%; top:50.5%; }
   }
@@ -480,7 +498,10 @@
     #poolLeft { left:26%; } #poolRight { right:26%; }
     .tile.pool-tile { width:4.9vmin; height:7.0vmin; }
     .tile.meld-tile { width:4.2vmin; height:6.0vmin; }
-    #meldTop .tile.meld-tile, #meldRight .tile.meld-tile { width:4.6vmin; height:6.6vmin; }
+    #myMelds .tile.meld-tile, #meldTop .tile.meld-tile { width:2.7vmin; height:3.85vmin; }
+    #meldLeft .tile.meld-tile, #meldRight .tile.meld-tile { width:3.85vmin; height:2.7vmin; }
+    #myMelds .tile.flower-tile, #meldTop .tile.flower-tile { width:2.3vmin; height:3.3vmin; }
+    #meldLeft .tile.flower-tile, #meldRight .tile.flower-tile { width:3.3vmin; height:2.3vmin; }
   }
 </style>
 </head>
@@ -1533,8 +1554,6 @@ function meldTilesHTML(m){
 function meldFlowerHTML(seat, positionLabel){
   const g=view.game; let h='';
   if(!g.flowers[seat].length && !g.melds[seat].length) return '';
-  const p=view.players[seat];
-  h+='<div class="meld-label">'+escapeHtml(positionLabel||'')+(p?'・'+escapeHtml(p.name):'')+'</div>';
   if(g.flowers[seat].length)
     h+='<div class="flowers">'+g.flowers[seat].map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
   if(g.melds[seat].length)
@@ -1661,8 +1680,8 @@ function render(){
   if(view.phase==='handEnd'||view.phase==='gameEnd') renderResult();
   const right=(mySeat+1)%4, top=(mySeat+2)%4, left=(mySeat+3)%4;
   $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false);
-  $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true);
-  $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,true);
+  $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,false);
+  $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,false);
   $('meldTop').innerHTML=meldFlowerHTML(top,'對家');
   $('meldLeft').innerHTML=meldFlowerHTML(left,'上家');
   $('meldRight').innerHTML=meldFlowerHTML(right,'下家');
@@ -1728,7 +1747,7 @@ function render(){
   $('turnArrow').title='輪到 '+view.players[g.current].name;
   $('turnArrow').setAttribute('aria-label','輪到 '+view.players[g.current].name);
   $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
-  // 左上角房號下方顯示骰子＋目前圈風與第幾位莊；中央只留箭頭與自己的倒數
+  // 左上角房號右邊同一列顯示骰子＋目前圈風與第幾位莊；中央只留箭頭與自己的倒數
   const diceRound=`${WINDS[g.windRound||0]}風圈・第${(g.dealer||0)+1}位莊`;
   $('diceInfo').innerHTML=((g.dice&&g.dice.length)
     ? `<span class="dice" role="img" aria-label="骰子 ${g.dice.join('、')}">${g.dice.map(diceSVG).join('')}</span>` : '')+
