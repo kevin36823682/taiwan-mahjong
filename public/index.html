@@ -364,6 +364,39 @@
     width:min(56px, calc((min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px)) - 150px) / var(--rt-count,17)));
     height:auto; aspect-ratio:48/69; }
   .result-melds .tile.winning-tile { margin-left:clamp(5px,1.2vw,14px); }
+  /* 結算四家手牌：每家一列（花牌＋副露＋暗牌，暗槓翻開），胡家金框高亮；
+     牌寬依該列總張數自動縮放，橫向不截斷、不出現橫向捲軸 */
+  .all-hands { display:flex; flex-direction:column; gap:6px; width:100%; }
+  .all-hands-title { text-align:center; font-weight:900; color:#ffe27a;
+    font-size:clamp(14px,2.4vmin,18px); }
+  .all-hand-row { display:flex; align-items:center; gap:8px; padding:6px 8px;
+    border:2px solid #ffffff2a; border-radius:12px; background:#ffffff0d;
+    overflow:hidden; max-width:100%; }
+  .all-hand-row.winner { border-color:#ffcf3f;
+    background:linear-gradient(160deg,#ffcf3f2e,#ffffff0d);
+    box-shadow:0 0 14px rgba(255,207,63,.45); }
+  .all-hand-name { flex:0 0 clamp(72px,13vw,124px); min-width:0; line-height:1.3;
+    font-weight:800; font-size:clamp(12px,2vmin,15px); overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; }
+  .all-hand-name .ah-badge { display:inline-block; border-radius:99px; padding:0 7px;
+    margin-left:4px; font-size:11px; font-weight:900; vertical-align:1px;
+    background:#ffffff22; color:#fff; }
+  .all-hand-row.winner .ah-badge.win { background:#c0392b; color:#fff; }
+  .all-hand-tiles { display:flex; flex-wrap:nowrap; align-items:flex-end;
+    gap:clamp(2px,.6vw,8px); flex:1; min-width:0; }
+  .all-hand-tiles .meld { flex:none; }
+  .all-hand-tiles .tile.meld-tile, .all-hand-tiles .tile.flower-tile {
+    width:min(42px, calc((min(1180px,calc(100dvw - var(--sal) - var(--sar) - 16px)) - 205px) / var(--ah-count,17)));
+    height:auto; aspect-ratio:48/69; }
+  .all-hand-tiles .tile.winning-tile { margin-left:6px; }
+  /* 結算剩餘牌牆：全部攤開、自動換行，牌寬固定小尺寸 fits 不橫捲 */
+  .remaining-wall { display:flex; flex-direction:column; gap:6px; width:100%;
+    padding:8px; border:2px solid #ffffff2a; border-radius:12px; background:#ffffff0d; }
+  .remaining-wall-tiles { display:flex; flex-wrap:wrap; justify-content:center;
+    gap:3px; width:100%; }
+  .remaining-wall-tiles .tile.meld-tile { width:clamp(24px,4.2vw,38px);
+    height:auto; aspect-ratio:48/69; flex:none; }
+  .remaining-wall-toggle { align-self:center; padding:8px 22px; font-size:16px; }
   .result-scores { display:flex; flex-wrap:wrap; gap:4px 22px; justify-content:center; }
   .summary-list { width:min(560px,100%); margin:4px auto; display:flex; flex-direction:column; gap:8px; }
   .summary-row { display:flex; align-items:center; gap:14px; padding:10px 16px; border-radius:12px;
@@ -949,6 +982,7 @@ const RULES_HTML=`
     <li>開局抓位決定東、南、西、北座位，東家為莊；座位整場固定。底/台與圈數（1–4 圈）由桌主開桌時設定。</li>
     <li>莊家胡牌或流局連莊，連莊無上限；牌牆剩 16 張流局。打完設定圈數後，先看最後一局結算，按「下一步：查看總結」才看累計金額與排名。</li>
     <li><b>結算同意下一局</b>：每局結算後，全體真人玩家都按「同意下一局」才開始下一局（電腦自動同意），結算畫面會顯示誰已同意、誰還在等；同時有 10 秒倒數，時間到還沒全員同意也會自動開始下一局。最後一局結算不適用，直接進總結流程。</li>
+    <li><b>結算四家手牌與剩餘牌牆</b>：每局結束（胡牌或流局）的結算畫面會顯示四家完整手牌（花牌＋副露＋暗牌，暗槓翻開），胡家整列金框高亮、胡牌張隔開放在最右邊，剩餘牌牆預設隱藏，按「顯示剩餘牌牆」按鈕可展開全部牌面與張數（依摸牌順序，第一張是下一張會摸到的牌），再按一次隱藏；牌局進行中仍只看得到自己的手牌。</li>
   </ul>
   <h3>骰子開門、門風與正花</h3>
   <ul>
@@ -1901,6 +1935,53 @@ function resultHandHTML(w){
   }
   return hand.map(t=>tileEl(t,'meld-tile')).join('')+win;
 }
+/* 結算四家手牌：每家一列，花牌＋副露（暗槓已翻開）＋暗牌；
+   胡家整列金框高亮，胡牌張抽出隔開放在該列最右邊。
+   舊伺服器沒有 allHands 時退回只顯示胡家（相容）。 */
+function allHandsHTML(r){
+  const winners=(r&&r.winners)||[];
+  const winBySeat={};
+  winners.forEach(w=>{ winBySeat[w.seat]=w; });
+  let rows=(r&&Array.isArray(r.allHands)&&r.allHands.length===4)?r.allHands:null;
+  if(!rows){
+    if(!winners.length) return '';
+    rows=winners.map(w=>({seat:w.seat,hand:w.hand,melds:w.melds,flowers:w.flowers||[]}));
+  }
+  let h='<div class="all-hands"><div class="all-hands-title">四家手牌</div>';
+  for(const row of rows){
+    const seat=row.seat, w=winBySeat[seat];
+    const flowers=row.flowers||[], melds=row.melds||[];
+    const count=flowers.length+row.hand.length+melds.reduce((a,m)=>a+m.tiles.length,0);
+    const badges=(seat===view.game.dealer?'<span class="ah-badge">莊</span>':'')+
+      (w?'<span class="ah-badge win">'+(w.selfDraw?'自摸':'胡')+'</span>':'')+
+      (seat===mySeat?'<span class="ah-badge">你</span>':'');
+    h+='<div class="all-hand-row'+(w?' winner':'')+'">'+
+      '<div class="all-hand-name">'+escapeHtml(view.players[seat].name)+badges+'</div>'+
+      '<div class="all-hand-tiles" style="--ah-count:'+Math.max(count,1)+'">'+
+      (flowers.length?'<div class="meld">'+flowers.map(t=>tileEl(t,'flower-tile')).join('')+'</div>':'')+
+      melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
+      '<div class="meld">'+(w?resultHandHTML({hand:row.hand,winningTile:w.winningTile})
+        :row.hand.map(t=>tileEl(t,'meld-tile')).join(''))+'</div>'+
+      '</div></div>';
+  }
+  return h+'</div>';
+}
+
+/* 結算剩餘牌牆：按鈕開關、預設隱藏；展開後全部攤開依摸牌順序並標張數。
+   每局結算重置為隱藏，輪詢重繪時保留使用者當局的開關狀態。 */
+let remainingWallVisible=false, remainingWallKey='';
+function remainingWallHTML(r){
+  const wall=(r&&Array.isArray(r.remainingWall))?r.remainingWall:null;
+  if(!wall) return '';
+  const key=(view.game?view.game.handNumber:'')+'-'+view.phase+'-'+(view.game?view.game.scores.join(','):'');
+  if(key!==remainingWallKey){ remainingWallKey=key; remainingWallVisible=false; }
+  return '<div class="remaining-wall">'+
+    '<button id="remainingWallBtn" class="secondary remaining-wall-toggle" aria-expanded="'+remainingWallVisible+'">'+
+    (remainingWallVisible?'隱藏剩餘牌牆':'顯示剩餘牌牆（共 '+wall.length+' 張）')+'</button>'+
+    '<div id="remainingWallTiles" class="remaining-wall-tiles"'+(remainingWallVisible?'':' hidden')+'>'+
+    (wall.length?wall.map(t=>tileEl(t,'meld-tile')).join(''):'<span class="hint">牌牆已摸完</span>')+
+    '</div></div>';
+}
 
 /* ===== 遊戲結束總結圖（自動產生，點按鈕儲存/分享）=====
    網頁無法在無使用者操作下自動存入手機相簿（iOS/Android 限制），
@@ -2063,12 +2144,11 @@ function renderResult(){
       for(const w of r.winners){
         h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
           w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
-          w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>'+
-          '<div class="melds result-melds" style="--rt-count:'+(w.hand.length+w.melds.reduce((a,m)=>a+m.tiles.length,0))+'">'+
-          w.melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
-          '<div class="meld">'+resultHandHTML(w)+'</div></div>';
+          w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>';
       }
     }
+    // 每局結束都顯示四家手牌（胡牌/流局皆同，胡家金框高亮）
+    if(r) h+=allHandsHTML(r)+remainingWallHTML(r);
     if(isGameEnd){
       h+='<button id="summaryBtn">下一步：查看總結</button>';
     } else {
@@ -2086,6 +2166,8 @@ function renderResult(){
   }
   $('overlayCard').className='card result-card';
   $('overlayCard').innerHTML=h;
+  const rwb=$('remainingWallBtn');
+  if(rwb) rwb.onclick=()=>{ remainingWallVisible=!remainingWallVisible; renderResult(); };
   const nb=$('readyBtn'); if(nb&&!nb.disabled) nb.onclick=()=>act({type:'readyNextHand'});
   const sb=$('summaryBtn'); if(sb) sb.onclick=()=>act({type:'viewSummary'});
   const shot=$('shotBtn'); if(shot){ shot.onclick=saveSummaryShot; ensureSummaryShot(); }
