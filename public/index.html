@@ -737,16 +737,18 @@ function dotsSVG(n){
   return pos.map(p=>tangyuanFace(p[0],p[1],r,p[2])).join('');
 }
 function bambooStick(x,y,h,w,color,rot){
-  // 狗骨頭條：每根條子＝一根小骨頭，中央色點保留綠／藍／紅區別，根數與排法不變、仍可數
+  // 狗骨頭條（清晰版）：骨頭放大、深棕粗外框、金黃填色，中央大色點保留綠／藍／紅區別
   const tr=rot?` transform="rotate(${rot} ${x} ${y+h/2})"`:'';
-  const r=w*0.30, dx=w*0.23, sw=w*0.46;
-  const top=y+r*0.82, bot=y+h-r*0.82;
-  const knob=(cx,cy)=>`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="#fff6d8" stroke="#b5762a" stroke-width="1.7"/>`;
-  return `<g${tr}>`+
-    knob(x-dx,top)+knob(x+dx,top)+knob(x-dx,bot)+knob(x+dx,bot)+
-    `<rect x="${(x-sw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${sw.toFixed(1)}" height="${(bot-top).toFixed(1)}" rx="${(sw/2).toFixed(1)}" fill="#fff6d8" stroke="#b5762a" stroke-width="1.7"/>`+
-    `<rect x="${(x-sw/2+1.6).toFixed(1)}" y="${(top+1).toFixed(1)}" width="${(sw-3.2).toFixed(1)}" height="${(bot-top-2).toFixed(1)}" fill="#fff6d8"/>`+
-    `<circle cx="${x}" cy="${(y+h/2).toFixed(1)}" r="${Math.max(2.2,w*0.14).toFixed(1)}" fill="${color}"/></g>`;
+  const r=w*0.32, dx=w*0.24, sw=w*0.48;
+  const top=y+r*0.80, bot=y+h-r*0.80;
+  // 先畫放大深色層當外框，再疊正常填色層，內部接縫不留線，輪廓一眼看清
+  const layer=(o,fill)=>`<circle cx="${(x-dx).toFixed(1)}" cy="${top.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
+    `<circle cx="${(x+dx).toFixed(1)}" cy="${top.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
+    `<circle cx="${(x-dx).toFixed(1)}" cy="${bot.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
+    `<circle cx="${(x+dx).toFixed(1)}" cy="${bot.toFixed(1)}" r="${(r+o).toFixed(1)}" fill="${fill}"/>`+
+    `<rect x="${(x-sw/2-o).toFixed(1)}" y="${(top-o).toFixed(1)}" width="${(sw+2*o).toFixed(1)}" height="${(bot-top+2*o).toFixed(1)}" fill="${fill}"/>`;
+  return `<g${tr}>`+layer(2.6,'#5d2f0d')+layer(0,'#ffd968')+
+    `<circle cx="${x}" cy="${(y+h/2).toFixed(1)}" r="${Math.max(3.4,w*0.21).toFixed(1)}" fill="${color}" stroke="#ffffff" stroke-width="1.8"/></g>`;
 }
 function bambooSVG(n){
   const G='#159947', B='#1d4f9e', R='#c62f2f';
@@ -777,29 +779,29 @@ function bambooSVG(n){
   if(n===8){ // 八條：上排 W 形、下排 M 形（傳統排法，狗骨頭組成，不是文字）
     let s='';
     // 上排 W：四根斜骨頭 \ / \ /，底部兩兩相接成 W 的兩個谷底
-    s+=bambooStick(18,3,42,14,G,-22);
-    s+=bambooStick(39,3,42,14,G,22);
-    s+=bambooStick(61,3,42,14,G,-22);
-    s+=bambooStick(82,3,42,14,G,22);
+    s+=bambooStick(18,2,44,15,G,-22);
+    s+=bambooStick(39,2,44,15,G,22);
+    s+=bambooStick(61,2,44,15,G,-22);
+    s+=bambooStick(82,2,44,15,G,22);
     // 下排 M：四根斜骨頭 / \ / \，頂部兩兩相接成 M 的兩個峰頂
-    s+=bambooStick(18,53,42,14,G,22);
-    s+=bambooStick(39,53,42,14,G,-22);
-    s+=bambooStick(61,53,42,14,G,22);
-    s+=bambooStick(82,53,42,14,G,-22);
+    s+=bambooStick(18,52,44,15,G,22);
+    s+=bambooStick(39,52,44,15,G,-22);
+    s+=bambooStick(61,52,44,15,G,22);
+    s+=bambooStick(82,52,44,15,G,-22);
     return s;
   }
   // [x, y, 高, 寬, 顏色]
   const layouts={
-    2:[[50,4,42,23,B],[50,54,42,23,G]],
-    3:[[50,3,40,22,B],[29,55,42,22,G],[71,55,42,22,G]],
-    4:[[29,5,41,22,G],[71,5,41,22,G],[29,54,41,22,B],[71,54,41,22,B]],
-    5:[[26,2,31,20,G],[74,2,31,20,G],[50,35,31,20,R],[26,67,31,20,G],[74,67,31,20,G]],
-    6:[[23,6,40,20,G],[50,6,40,20,G],[77,6,40,20,G],[23,54,40,20,B],[50,54,40,20,B],[77,54,40,20,B]],
-    7:[[50,1,27,19,R],[23,32,31,19,G],[50,32,31,19,G],[77,32,31,19,G],
-       [23,67,31,19,B],[50,67,31,19,B],[77,67,31,19,B]],
-    9:[[23,2,30,19,G],[50,2,30,19,G],[77,2,30,19,G],
-       [23,35,30,19,B],[50,35,30,19,B],[77,35,30,19,B],
-       [23,68,30,19,G],[50,68,30,19,G],[77,68,30,19,G]]};
+    2:[[50,2,45,25,B],[50,53,45,25,G]],
+    3:[[50,2,43,24,B],[28,54,44,24,G],[72,54,44,24,G]],
+    4:[[28,3,44,24,G],[72,3,44,24,G],[28,53,44,24,B],[72,53,44,24,B]],
+    5:[[25,1,32,20,G],[75,1,32,20,G],[50,34,32,20,R],[25,67,32,20,G],[75,67,32,20,G]],
+    6:[[22,4,43,21,G],[50,4,43,21,G],[78,4,43,21,G],[22,53,43,21,B],[50,53,43,21,B],[78,53,43,21,B]],
+    7:[[50,0,29,20,R],[22,32,32,20,G],[50,32,32,20,G],[78,32,32,20,G],
+       [22,66,32,20,B],[50,66,32,20,B],[78,66,32,20,B]],
+    9:[[22,1,31,20,G],[50,1,31,20,G],[78,1,31,20,G],
+       [22,34,31,20,B],[50,34,31,20,B],[78,34,31,20,B],
+       [22,67,31,20,G],[50,67,31,20,G],[78,67,31,20,G]]};
   return layouts[n].map(p=>bambooStick(p[0],p[1],p[2],p[3],p[4])).join('');
 }
 function textSVG(main,sub,color,subColor){
