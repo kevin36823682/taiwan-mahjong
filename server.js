@@ -187,14 +187,15 @@ function canSelfWin(room, seat) {
     !passWinSelfBlocked(room, seat) &&
     isWinning(g.hands[seat], g.melds[seat].length, room.settings.ligu));
 }
-/* 打牌聽牌提示（只算自己）：自己回合摸入後（17-3*副露張），
+/* 打牌聽牌提示（只算自己）：手牌為待打張數時（17-3*副露張，不限是否輪到自己，
+   讓玩家預選牌時也能看），
    逐一試打每一種手牌，打完聽牌才列出：打哪張、聽哪些、剩幾張。
    食替禁打的牌不列。剩餘張數扣掉看得到的牌（含剛打出的那張，
    它會進棄牌池，所以可見總數與打牌前相同）。結果依總剩餘張數
    多到少排序。輪詢頻繁，用手牌+可見牌做快取鍵避免重算。 */
 function discardTenpaiHints(room, seat) {
   const g = room.game;
-  if (!g || room.phase !== 'playing' || g.current !== seat || g.turnPhase !== 'discard') return [];
+  if (!g || room.phase !== 'playing') return [];
   const hand = g.hands[seat];
   if (hand.length !== 17 - 3 * g.melds[seat].length) return [];
   const forbidden = (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles : [];
@@ -1564,7 +1565,7 @@ function playerView(room, seat, now = Date.now()) {
       endSummaryViewed: g.endSummaryViewed ? g.endSummaryViewed.slice() : [false,false,false,false],
       myClaims: null, canSelfWin: false, mySelfWinBlocked: false, myPassWinSelfBlocked: false, selfKongs: [],
       myWaits: seat >= 0 ? tenpaiWaits(room, seat) : [], // 只算自己，不外洩他人
-      myDiscardHints: seat >= 0 ? discardTenpaiHints(room, seat) : [], // 只算自己回合
+      myDiscardHints: seat >= 0 ? discardTenpaiHints(room, seat) : [], // 只算自己，待打張數即可預覽
       claimKongRob: !!(g.lastDiscard && g.lastDiscard.kongRob),
       myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
       myPongPassLocks: seat >= 0 ? pongPassLocks(g)[seat].slice() : [],
