@@ -650,6 +650,15 @@ function callEvent(room, seat, text) {
   g.callEvents.push(g.callEvent);
   if (g.callEvents.length > 20) g.callEvents.splice(0, g.callEvents.length - 20);
 }
+/* 棄牌牌名事件佇列：打太快時 700ms 輪詢可能只看到最後一張 lastDiscard，
+   每張棄牌都留序號事件，前端依序排隊唸牌名，不漏唸。 */
+function discardEvent(room, seat, tile) {
+  const g = room.game;
+  g.discardSeq = (g.discardSeq || 0) + 1;
+  if (!Array.isArray(g.discardEvents)) g.discardEvents = [];
+  g.discardEvents.push({ seq: g.discardSeq, seat, tile });
+  if (g.discardEvents.length > 40) g.discardEvents.splice(0, g.discardEvents.length - 40);
+}
 
 function startGame(room) {
   // 電腦改手動新增：開局前須滿 4 位（/api/start 已檢查），不再自動遞補
@@ -668,7 +677,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callEvents: [], callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callEvents: [], callSeq: 0, discardEvents: [], discardSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -734,7 +743,7 @@ function startHand(room) {
   g._botMijiDeclined = [false,false,false,false]; // 電腦每局只決定一次是否咪機
   g.ownDiscardCounts = [0,0,0,0]; // 各家自己的打牌次數（咪機8張窗口；被吃碰走的棄牌也算）
   g.mijiEvent = null; // 本局咪機宣告事件（mijiSeq 跨局遞增不重置）
-  g.callEvent = null; g.callEvents = []; // 本局吃碰槓/補花喊牌事件（callSeq 跨局遞增不重置）
+  g.callEvent = null; g.callEvents = []; g.discardEvents = []; // 本局喊牌/棄牌事件（seq 跨局遞增不重置）
   g.openKongNoSelfWinSeat = null; // 明槓前已聽牌者，本次補摸不能自摸
   g.selectedTiles = [null,null,null,null]; g._timer = null; g._claimsSince = null;
   g.nextHandReady = null; g.nextHandDeadline = null; // 新局開始，清除上一局同意狀態
@@ -1042,6 +1051,7 @@ function doDiscard(room, seat, tile) {
     firstDiscard: g.discardCount === 0,
     lastDiscard: !!(di && di.seat === seat && di.wallAfter <= 16) };
   g.discardCount++;
+  discardEvent(room, seat, tile);
   g.drawnInfo = null;
   log(room, room.players[seat].name + ' 打 ' + TILE_NAMES[tile]);
   // 計算可宣告者
@@ -1719,6 +1729,7 @@ function playerView(room, seat, now = Date.now()) {
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
       mijiEvent: g.mijiEvent || null, callEvent: g.callEvent || null,
       callEvents: Array.isArray(g.callEvents) ? g.callEvents.slice() : (g.callEvent ? [g.callEvent] : []),
+      discardEvents: Array.isArray(g.discardEvents) ? g.discardEvents.slice() : [],
       timer: (room.phase === 'playing' && g._timer) ? { ...g._timer, serverNow: Date.now() } : null,
       nextHandReady: Array.isArray(g.nextHandReady) ? g.nextHandReady.slice() : null,
       nextHandTimer: (room.phase === 'handEnd' && g.nextHandDeadline)
@@ -2035,4 +2046,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, rooms, maskedMelds, isWinning, calcTai, concealedPungCount, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, chowBackLockCombos, isChowBackComboLocked, allowedChowCombos, isChowBackBlocked, chowCombos, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, canKongReplacement, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, concealedPungCount, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, chowBackLockCombos, isChowBackComboLocked, allowedChowCombos, isChowBackBlocked, chowCombos, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, canKongReplacement, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, discardEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot };
