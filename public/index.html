@@ -763,6 +763,7 @@
         <option value="deep">🕶️ 沉穩男聲</option>
         <option value="off">🔇 喊牌關</option>
       </select>
+      <button id="sfxBtn" class="secondary" title="抓牌、理牌、骰子與摸牌的牌聲（與喊牌聲音分開）">🔊 音效開</button>
       <button id="tenpaiBtn" class="secondary" title="聽牌時顯示聽的牌與剩餘張數">👂 聽牌提示開</button>
       <button id="fsBtn" class="secondary">⛶ 全畫面</button>
       <button id="rulesBtn" class="secondary">📖 規則說明</button>
@@ -971,6 +972,64 @@ function beep(freq,dur,type){
     o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+(dur||.12));
   }catch(e){}
 }
+/* 抓牌/理牌音效：WebAudio 即時合成牌的喀喀聲，不用音檔。
+   與喊牌聲音分開開關（選單「音效開/關」，記在 localStorage）；
+   喊牌關不會關掉牌聲，音效關也不影響喊牌。 */
+let sfxOn=localStorage.getItem('mj_sfx')!=='off';
+let sfxMaster=null, sfxNoiseBuf=null; const sfxActive=new Set();
+function ensureSfx(){
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==='suspended') audioCtx.resume();
+    if(!sfxMaster){ sfxMaster=audioCtx.createGain(); sfxMaster.gain.value=.55;
+      sfxMaster.connect(audioCtx.destination); }
+    if(!sfxNoiseBuf){ const len=Math.floor(audioCtx.sampleRate*.12);
+      sfxNoiseBuf=audioCtx.createBuffer(1,len,audioCtx.sampleRate);
+      const d=sfxNoiseBuf.getChannelData(0);
+      for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*(1-i/len); }
+    return true;
+  }catch(e){ return false; }
+}
+/* 一聲牌響：短促噪聲敲擊 + 高頻共振，像麻將牌互碰。delay 秒後播。 */
+function tileClack(delay, gain, pitch){
+  if(!sfxOn || !ensureSfx()) return;
+  try{
+    const t=audioCtx.currentTime+(delay||0), g0=gain||.5, f=pitch||1;
+    const src=audioCtx.createBufferSource(); src.buffer=sfxNoiseBuf;
+    const bp=audioCtx.createBiquadFilter(); bp.type='bandpass';
+    bp.frequency.value=(2100+Math.random()*900)*f; bp.Q.value=1.1;
+    const g=audioCtx.createGain();
+    g.gain.setValueAtTime(g0,t); g.gain.exponentialRampToValueAtTime(.001,t+.07);
+    src.connect(bp).connect(g).connect(sfxMaster);
+    const o=audioCtx.createOscillator(); o.type='triangle';
+    o.frequency.setValueAtTime((1500+Math.random()*500)*f,t);
+    o.frequency.exponentialRampToValueAtTime(700*f,t+.05);
+    const og=audioCtx.createGain();
+    og.gain.setValueAtTime(g0*.35,t); og.gain.exponentialRampToValueAtTime(.001,t+.06);
+    o.connect(og).connect(sfxMaster);
+    [src,o].forEach(n=>{ sfxActive.add(n); n.onended=()=>sfxActive.delete(n); });
+    src.start(t); src.stop(t+.1); o.start(t); o.stop(t+.08);
+  }catch(e){}
+}
+/* 一疊牌落地：幾聲錯開的喀喀 */
+function tileStackSound(n, gain){
+  for(let i=0;i<(n||4);i++) tileClack(i*.045,(gain||.4)*(1-i*.12),1+Math.random()*.15);
+}
+/* 洗牌/理牌：一段密集隨機牌聲 */
+function tileShuffleSound(durMs, gain){
+  const n=Math.max(4,Math.round((durMs||600)/55));
+  for(let i=0;i<n;i++)
+    tileClack(i*.055+Math.random()*.03,(gain||.3)*(0.6+Math.random()*.7),0.85+Math.random()*.4);
+}
+/* 骰子在桌上滾：快速小敲擊，越滾越慢 */
+function diceSound(){
+  let t=0; for(let i=0;i<9;i++){ tileClack(t,.28,1.5+Math.random()*.4); t+=.045+i*.012; }
+}
+function stopTileSounds(){
+  sfxActive.forEach(n=>{ try{ n.stop(); }catch(e){} }); sfxActive.clear();
+}
+/* 瀏覽器規定要使用者點過畫面才能出聲：第一次點按先解鎖 */
+document.addEventListener('pointerdown',()=>{ if(sfxOn) ensureSfx(); },{passive:true});
 function speak(text, queue){
   if(callVoice==='off') return;
   if(!window.speechSynthesis) return;
@@ -1273,6 +1332,11 @@ $('callVoiceSelect').onchange=()=>{
   if(callVoice==='off' && window.speechSynthesis) speechSynthesis.cancel();
   else speak('吃'); // 切換試播
 };
+function syncSfxBtn(){ $('sfxBtn').textContent=sfxOn?'🔊 音效開':'🔇 音效關'; }
+$('sfxBtn').onclick=()=>{ sfxOn=!sfxOn;
+  localStorage.setItem('mj_sfx',sfxOn?'on':'off'); syncSfxBtn();
+  if(sfxOn) tileStackSound(4,.45); else stopTileSounds(); }; // 開啟時試播一疊牌聲
+syncSfxBtn();
 /* 右上角開闔式選單：每次載入／進房間預設收合（只留「☰ 設定」不擋牌桌），
    點按展開／收合，不記住展開狀態；房間代碼不受影響、永遠顯示。 */
 localStorage.removeItem('mj_menu_open');
@@ -1861,7 +1925,7 @@ function detectDrawAnimation(){
   if(!prev){ // 重連/首次進入不重播；由等待室/結算開新局則莊家摸牌也播
     if(handStartTransition && g.turnPhase==='discard' &&
        cur.counts[g.current]===17-3*(cur.melds[g.current]||0)) drawAnimSeat=g.current;
-    return;
+    return; // 開局摸牌聲由開局動畫發，不重複
   }
   const seat=g.current;
   const expected=17-3*(cur.melds[seat]||0); // 摸牌後待打張數
@@ -1871,8 +1935,10 @@ function detectDrawAnimation(){
   const ownReplacement=seat===mySeat && cur.drawn!==null && prev.current===seat &&
     prev.phase==='discard' && wallDrew && prev.drawn!==cur.drawn;
   if(g.turnPhase==='discard' && cur.counts[seat]===expected &&
-     (countDrew || ownReplacement || (turnDrew && wallDrew)))
+     (countDrew || ownReplacement || (turnDrew && wallDrew))){
     drawAnimSeat=seat;
+    if(!openingAnimKey) tileClack(0, seat===mySeat?.5:.3, 1.05); // 摸牌一聲（開局動畫期間由動畫發聲）
+  }
 }
 /* 開局動畫（純視覺，伺服器狀態不變）：先骰骰子停在實際點數→標出開門家牌牆
    與右數墩位置→四張一輪依莊家起順序發到各家手裡（共四輪16張，牌背飛入，
@@ -1881,6 +1947,7 @@ function detectDrawAnimation(){
    系統減少動態時不播。 */
 function endOpeningAnimation(){
   openingTimers.forEach(t=>{ clearInterval(t); clearTimeout(t); }); openingTimers=[];
+  stopTileSounds(); // 跳過動畫也停掉已排的牌聲
   openingAnimKey='';
   document.body.classList.remove('opening-anim');
   const box=$('openingOverlay'); if(box){ box.className=''; box.innerHTML=''; }
@@ -1922,6 +1989,7 @@ function maybeDiceRollAnimation(){
   };
   const randDice=()=>[0,0,0].map(()=>1+Math.floor(Math.random()*6));
   paintDice(randDice(),true,'');
+  diceSound(); tileShuffleSound(650,.22); // 骰子滾動 + 洗牌聲
   const iv=setInterval(()=>{ if(openingAnimKey===key) paintDice(randDice(),true,''); },90);
   openingTimers.push(iv);
   later(680,()=>{ clearInterval(iv);
@@ -1952,6 +2020,7 @@ function maybeDiceRollAnimation(){
       if(round===0 && k===0) title.innerHTML='發牌中…';
       flyBatch(seat,'<div class="mini-back"></div>'.repeat(4),380,()=>{
         counts[seat]+=4; showCount(seat); });
+      tileStackSound(4, seat===mySeat?.45:.3); // 一疊四張抓到手邊
     });
   }
   const dealtAt=dealStart+15*step+380;
@@ -1960,6 +2029,7 @@ function maybeDiceRollAnimation(){
     title.innerHTML=`莊家 ${escapeHtml(dealerName)} 多摸一張`;
     flyBatch(g.dealer,'<div class="mini-back"></div>',380,()=>{
       counts[g.dealer]+=1; showCount(g.dealer); });
+    tileClack(0,.5,1.1);
   });
   // 補花：有花的各家花牌飛入（花牌公開，四家都顯示牌面）
   const flowerSeats=[0,1,2,3].filter(seat=>((g.flowers||[])[seat]||[]).length);
@@ -1969,11 +2039,13 @@ function maybeDiceRollAnimation(){
     flowerSeats.forEach((seat,i)=>{
       later(flowerAt+i*160,()=>{
         flyBatch(seat,g.flowers[seat].map(t=>tileEl(t,'')).join(''),420,null);
+        tileStackSound(Math.min(g.flowers[seat].length,4),.32);
       });
     });
   }
   later(flowerAt+(flowerSeats.length?flowerSeats.length*160+520:120),()=>{
     title.innerHTML='開局！';
+    tileShuffleSound(420,.34); // 理牌聲：手牌翻開排好
     later(420,()=>endOpeningAnimation());
   });
 }
