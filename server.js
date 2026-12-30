@@ -482,11 +482,35 @@ function sanitizeSettings(s) {
 }
 /* 加入前查詢房間設定：只回公開設定，不含玩家名字/token/手牌 */
 function roomInfo(room) {
-  const playerCount = room.players.filter(Boolean).length;
+  const playerCount = room.players.filter(p => p && !p.bot).length;
+  const botCount = room.players.filter(p => p && p.bot).length;
+  // 等待室有空位、或有電腦可被真人加入時自動踢掉，都可加入
   const joinable = room.phase === 'lobby' && playerCount < 4;
   return { code: room.code, settings: sanitizeSettings(room.settings),
-    phase: room.phase, playerCount, joinable,
+    phase: room.phase, playerCount, botCount, joinable,
     reason: joinable ? '' : (room.phase !== 'lobby' ? '牌局已開始，無法加入' : '房間已滿（4 人）') };
+}
+/* 電腦手動新增/取消（等待室、桌主操作）：不自動遞補，
+   開局須真人＋電腦滿 4 位；真人加入時自動踢掉一位電腦讓位。 */
+function addBot(room, seat) {
+  if (room.phase !== 'lobby') return { error: '牌局已開始，不能新增電腦' };
+  let target = Number.isInteger(seat) ? seat : room.players.findIndex(p => !p);
+  if (target < 0 || target > 3 || room.players[target]) return { error: '這個座位不是空位' };
+  const used = new Set(room.players.filter(p => p && p.bot).map(p => p.name));
+  let n = 1; while (used.has('電腦' + n)) n++;
+  room.players[target] = { token: uid(), name: '電腦' + n, bot: true };
+  log(room, room.players[target].name + ' 加入牌桌（桌主手動新增）');
+  return { ok: true, seat: target };
+}
+function removeBot(room, seat) {
+  if (room.phase !== 'lobby') return { error: '牌局已開始，不能取消電腦' };
+  const target = Number.isInteger(seat) ? seat
+    : room.players.map((p, i) => p && p.bot ? i : -1).filter(i => i >= 0).pop();
+  if (target === undefined || target < 0 || target > 3 || !room.players[target] || !room.players[target].bot)
+    return { error: '這個座位不是電腦' };
+  log(room, room.players[target].name + ' 已被取消');
+  room.players[target] = null;
+  return { ok: true, seat: target };
 }
 function seatOf(room, token) {
   return room.players.findIndex(p => p && p.token === token);
@@ -574,10 +598,7 @@ function callEvent(room, seat, text) {
 }
 
 function startGame(room) {
-  // 補電腦
-  for (let i = 0; i < 4; i++) {
-    if (!room.players[i]) room.players[i] = { token: uid(), name: '電腦' + (i + 1), bot: true };
-  }
+  // 電腦改手動新增：開局前須滿 4 位（/api/start 已檢查），不再自動遞補
   // 抓位：隨機東南西北，東家莊
   const seats = shuffle([0, 1, 2, 3]); // seats[wind] = player index
   const players = room.players.slice();
@@ -1619,6 +1640,10 @@ function handleAction(room, seat, body) {
     cleanupEmptyRooms(); // 最後一位真人離開就直接關房
     return { ok: true, left: true };
   }
+  if (type === 'addBot' || type === 'removeBot') {
+    if (seat !== room.hostSeat) return { error: '只有桌主可以新增／取消電腦' };
+    return type === 'addBot' ? addBot(room, body.seat) : removeBot(room, body.seat);
+  }
   if (type === 'leave') {
     const p = room.players[seat];
     if (p && !p.bot) {
@@ -1774,8 +1799,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (!validPlayerName(body.name)) return sendJson(res, { error: '請先輸入你的名字，才能加入遊玩' }, 400);
       if (room.phase !== 'lobby') return sendJson(res, { error: '牌局已開始，無法加入' }, 400);
-      const seat = room.players.findIndex(p => !p);
-      if (seat === -1) return sendJson(res, { error: '房間已滿（4 人）' }, 400);
+      let seat = room.players.findIndex(p => !p);
+      if (seat === -1) {
+        // 滿座但有電腦：真人加入自動踢掉一位電腦（最後一位）讓位
+        seat = room.players.map((p, i) => p && p.bot ? i : -1).filter(i => i >= 0).pop();
+        if (seat === undefined) return sendJson(res, { error: '房間已滿（4 人）' }, 400);
+        log(room, room.players[seat].name + ' 被自動踢掉，真人加入讓位');
+      }
       const token = uid();
       room.players[seat] = { token, name: cleanName(body.name), bot: false, lastSeen: Date.now() };
       log(room, room.players[seat].name + ' 加入牌桌');
@@ -1791,6 +1821,8 @@ const server = http.createServer(async (req, res) => {
       if (body.settings) room.settings = sanitizeSettings(body.settings);
       if (room.phase === 'gameEnd' && !(room.game && room.game.endSummaryViewed && room.game.endSummaryViewed[seat]))
         return sendJson(res, { error: '請先按下一步查看總結，再開新局' }, 400);
+      if (room.phase === 'lobby' && room.players.some(p => !p))
+        return sendJson(res, { error: '還有空位：請等朋友加入，或在等待室手動新增電腦補滿 4 位再開始' }, 400);
       if (room.phase === 'lobby' || room.phase === 'gameEnd') {
         room.log = [];
         startGame(room);
@@ -1856,4 +1888,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot };
