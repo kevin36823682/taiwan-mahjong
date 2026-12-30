@@ -978,7 +978,8 @@ $('joinBtn').onclick=async()=>{
 /* iOS Safari（iPhone）沒有元素 Fullscreen API：改用偽全畫面（visualViewport 高度）
    + 加入主畫面 standalone 模式（manifest / apple-mobile-web-app-capable）。 */
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const isStandalone=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+const displayMode=['fullscreen','standalone','minimal-ui','browser'].find(m=>window.matchMedia('(display-mode: '+m+')').matches)||'browser';
+const isStandalone=displayMode==='standalone'||displayMode==='fullscreen'||window.navigator.standalone===true;
 function syncAppHeight(){
   const h=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;
   document.documentElement.style.setProperty('--appH',h+'px');
@@ -989,19 +990,40 @@ window.addEventListener('orientationchange',()=>setTimeout(syncAppHeight,300));
 if(window.visualViewport) window.visualViewport.addEventListener('resize',syncAppHeight);
 $('iosHintClose').onclick=()=>{ $('iosHint').style.display='none'; };
 $('fsBtn').onclick=async()=>{
-  if(isStandalone){ alert('已是主畫面全畫面模式，請橫放手機遊玩'); return; }
+  // 已安裝的 standalone PWA 仍可能顯示狀態列，不能假設已全畫面：
+  // 一律真的呼叫 Fullscreen API，先試 navigationUI:'hide'，不支援選項時退回無參數呼叫。
+  if(document.fullscreenElement || displayMode==='fullscreen'){
+    syncAppHeight();
+    return;
+  }
+  let fsError=null;
   if(document.documentElement.requestFullscreen && !isIOS){
     try{
-      await document.documentElement.requestFullscreen();
-      if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+      await document.documentElement.requestFullscreen({navigationUI:'hide'});
+    }catch(e1){
+      try{
+        await document.documentElement.requestFullscreen();
+      }catch(e2){ fsError=e2||e1; }
+    }
+    if(!fsError){
+      try{
+        if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+      }catch(e){ /* 全畫面已成功，鎖橫向失敗不算全畫面失敗 */ }
+      syncAppHeight();
       return;
-    }catch(e){ /* 落到偽全畫面 */ }
+    }
   }
   document.body.classList.toggle('pseudo-fs');
   syncAppHeight();
   setTimeout(()=>{ window.scrollTo(0,1); syncAppHeight(); },50);
   if(isIOS && document.body.classList.contains('pseudo-fs')) $('iosHint').style.display='block';
-  else if(!isIOS) alert('此瀏覽器不支援全畫面鎖定，已切換最大畫面，請手動橫放手機');
+  else if(!isIOS){
+    const detail=fsError?((fsError.name||'Error')+': '+(fsError.message||fsError)):'此瀏覽器沒有 Fullscreen API';
+    alert('無法進入全畫面（目前顯示模式：'+displayMode+'）。\n錯誤：'+detail+
+      '\n已切換最大畫面顯示。若狀態列仍在，代表桌面版仍是舊的 standalone 安裝，'+
+      '請到 Android「設定 → 應用程式」完全解除安裝舊的「台灣麻將」（只刪桌面圖示不夠），'+
+      '再用 Chrome 開站重新「安裝應用程式」。');
+  }
 };
 let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
 function syncTenpaiBtn(){ $('tenpaiBtn').textContent=tenpaiHintOn?'👂 聽牌提示開':'👂 聽牌提示關'; }
