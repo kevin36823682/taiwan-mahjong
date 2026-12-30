@@ -968,7 +968,7 @@ const RULES_HTML=`
     <li><b>胡牌</b>：可胡任何一家打出的牌。<b>過水胡</b>：可胡卻沒胡（過／逾時／改選吃碰槓）時，當下整組聽牌在解除前都不能再胡（例如聽2/5/8萬過5萬，2/5/8萬都不能胡，含搶槓）；自己打牌、摸花補花、暗槓、自己補槓可解除（明槓不解除）。胡別人的牌、搶槓、自己摸到鎖定牌自摸都不行，必須打牌解除。</li>
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
     <li><b>暗槓／補槓</b>：輪到自己摸牌後可做。補槓時先開搶槓窗口，他家可搶胡該張，補槓取消；暗槓不可搶，他人暗槓只顯示牌背、結算才翻開。<b>手上有三張碰了第四張（如三張七筒碰七筒），同回合不能馬上補槓，要過一輪、等下一次自己摸牌才可以。</b></li>
-    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 6 秒，也可選不限）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
+    <li><b>宣告優先權</b>：胡 ＞ 碰/槓 ＞ 吃。有人選碰/槓後不再問吃牌者；有人選胡後不再問碰/吃。但一炮多響判定仍會等其他可胡者回應。吃碰宣告與出牌都有倒數（開桌可設定，預設各 6 秒，也可選不限；倒數數字只顯示給要做決定的人，別人看不到）：宣告逾時視為過，出牌逾時自動打出摸入的牌（吃/碰後無摸入牌則打已選取的牌）。</li>
     <li><b>斷線顯示</b>：真人玩家滑掉畫面／切到背景會立即顯示斷線（名牌變灰「🔴斷線」），或超過 3 秒沒連線也視為斷線；回到前景重新連上會跳提示。斷線期間倒數照常進行（宣告自動過、出牌自動打摸入牌），重開網址可回原座位。</li>
   </ul>
   <h3>食替</h3>
@@ -1748,9 +1748,11 @@ function readyRemaining(){
 function timerLabel(){
   const t=view&&view.game&&view.game.timer, remain=timerRemaining();
   if(!t||remain===null) return '';
-  if(t.kind==='claims') return '⏱ 吃碰 <span class="timer-num">'+remain+'</span> 秒';
-  const who=t.seat===mySeat?'你出牌':escapeHtml(view.players[t.seat].name)+' 出牌';
-  return '⏱ '+who+' <span class="timer-num">'+remain+'</span> 秒';
+  // 倒數只看自己的：吃碰要自己有宣告面板、出牌要輪到自己，其他人不顯示數字
+  if(t.kind==='claims') return view.game.myClaims
+    ? '⏱ 吃碰 <span class="timer-num">'+remain+'</span> 秒' : '';
+  if(t.seat!==mySeat) return '';
+  return '⏱ 你出牌 <span class="timer-num">'+remain+'</span> 秒';
 }
 function updateTimerBadge(){
   const b=$('timerBadge'); if(!b) return;
