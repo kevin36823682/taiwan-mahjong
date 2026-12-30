@@ -782,6 +782,7 @@ function openingFlowerReplacement(room) {
   const g = room.game;
   let dealerDrawn = g.drawnTile, dealerDrawnFromFlower = false;
   const flowerCounts = [0, 0, 0, 0]; // 各家開局補花張數（逐張延遲喊聲用）
+  g.openingReplacements = [[], [], [], []]; // 開局補花換牌紀錄（只送本人，前端逐張翻開用）
   for (let k = 0; k < 4; k++) {
     const seat = (g.dealer + k) % 4;
     let i = 0;
@@ -793,13 +794,16 @@ function openingFlowerReplacement(room) {
       log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[t]);
       const isDealerDrawn = seat === g.dealer && t === dealerDrawn &&
         g.hands[seat].filter(x => x === t).length < 1;
-      let repl = takeTailTile(g);
+      let repl = takeTailTile(g), curFlower = t;
       while (repl !== undefined && repl >= 34) {
+        g.openingReplacements[seat].push({ flower: curFlower, replacement: repl });
         g.flowers[seat].push(repl); flowerCounts[seat]++;
         log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[repl]);
+        curFlower = repl;
         repl = takeTailTile(g);
       }
       if (repl === undefined) break;
+      g.openingReplacements[seat].push({ flower: curFlower, replacement: repl });
       g.hands[seat].push(repl);
       if (isDealerDrawn) { dealerDrawn = repl; dealerDrawnFromFlower = true; }
     }
@@ -853,13 +857,21 @@ function startHand(room) {
   g.chowBackLocks = [[],[],[],[]]; // 同輪吃回鎖：棄牌當下與棄牌成順的搭子組合，本輪不可用同一搭子吃
   g.winPassLocks = [[],[],[],[]]; // 過水胡：過胡時整組聽牌在解除前都不可再胡
   g.endSummaryViewed = [false,false,false,false]; // 最後一局先看胡牌結算，按下一步才看總結（各家獨立、伺服器同步）
-  // 發牌 16 張（先不補花，花牌留在手上，摸牌端依序抓）
-  for (let i = 0; i < 16; i++)
-    for (let s = 0; s < 4; s++) g.hands[s].push(takeFrontTile(g));
+  // 發牌 16 張（先不補花，花牌留在手上）：四張一輪、莊家起依序，
+  // 每家一次抓四張（與前端開局動畫一致）；記錄各家四批牌，
+  // playerView 只把本人那份送出，讓本人每抓四張就看得到牌面。
+  g.dealBatches = [[], [], [], []];
+  for (let round = 0; round < 4; round++)
+    for (let k = 0; k < 4; k++) {
+      const seat = (g.dealer + k) % 4, batch = [];
+      for (let i = 0; i < 4; i++) { const t = takeFrontTile(g); batch.push(t); g.hands[seat].push(t); }
+      g.dealBatches[seat].push(batch);
+    }
   // 莊家多摸一張先打
   g.current = g.dealer;
   g.ownTurnCounts[g.dealer]++;
   g.drawnTile = takeFrontTile(g);
+  g.dealerExtraTile = g.drawnTile; // 補花前的莊家多摸牌（本人是莊家時動畫翻開）
   g.hands[g.dealer].push(g.drawnTile);
   // 開局補花：莊家先、依序各家，補牌從牌尾
   openingFlowerReplacement(room);
@@ -1871,6 +1883,14 @@ function playerView(room, seat, now = Date.now()) {
       discards: g.discards, flowers: g.flowers, melds: maskedMelds(room, seat),
       handCounts: g.hands.map(h => h.length),
       myHand: seat >= 0 ? g.hands[seat].slice() : [],
+      // 開局發牌翻牌用：只送本人四批牌＋（本人莊家時）多摸牌＋本人補花換牌，
+      // 他家牌面一律不送，前端他家只顯示牌背。
+      myOpeningDeal: seat >= 0 ? {
+        batches: ((g.dealBatches && g.dealBatches[seat]) || []).map(b => b.slice()),
+        extra: seat === g.dealer && g.dealerExtraTile !== undefined ? g.dealerExtraTile : null,
+        replacements: ((g.openingReplacements && g.openingReplacements[seat]) || [])
+          .map(r => ({ flower: r.flower, replacement: r.replacement })),
+      } : null,
       drawnTile: (seat === g.current && g.turnPhase === 'discard') ? g.drawnTile : null,
       lastDiscard: g.lastDiscard,
       // 結算（含四家手牌 allHands）只在結算階段送出，進行中一律不給
