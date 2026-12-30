@@ -1057,7 +1057,10 @@ function waitTaiHtml(w){ if(w.tai===undefined) return '';
   if(g && g.current===mySeat && g.turnPhase==='discard') tai=w.taiSelf??tai;
   else if(g){
     const discarder=(g.turnPhase==='claims' && g.lastDiscard)?g.lastDiscard.from:g.current;
-    if(discarder===g.dealer && mySeat!==g.dealer) tai=w.taiRonDealer??tai;
+    if(discarder===g.dealer && mySeat!==g.dealer)
+      // 莊家放槍另加莊家/連莊台 2n+1（連0=1、連1=3、連2=5…）；
+      // taiRonDealer 缺失（舊 server）時前端依 dealerStreak 自行疊加，不漏加。
+      tai=w.taiRonDealer??(tai+1+(g.dealerStreak||0)*2);
   }
   return `<span class="remain">${tai}台</span>`; }
 function tenpaiHintSizeClass(count){ return count>=6?'waits-many waits-6':count>=5?'waits-many':count>=3?'waits-3':''; }
@@ -1110,7 +1113,7 @@ const RULES_HTML=`
   <div class="info-note">例：莊家骰 14 點，下家是東、莊家是北；莊家正花是冬/菊，北風刻才算門風台。圈風仍依目前圈數。</div>
   <h3>吃、碰、槓、胡</h3>
   <ul>
-    <li><b>吃牌</b>：只能吃上家打出的牌；副露中被吃的那張放在中間，不另外框起。</li>
+    <li><b>吃牌</b>：只能吃上家打出的牌；副露中被吃的那張放在中間，不另外框起。<b>同輪不能吃回來</b>：自己打出某張牌後，本輪（自己下次打牌前）不能用「棄牌當下與棄牌組成順子的同一組搭子」吃牌；其他搭子仍可吃。例：5、6、7 條打了 5 條，同輪上家打 5 條不能用 6、7 吃回，打 8 條也不能用 6、7 吃成 6、7、8。例：1、2、3 條加 6、7 條打了 2 條，只鎖 1、3 這組搭子，上家打 5 條仍可用 6、7 吃。只限制吃，碰、槓、胡不受影響；自己下次打牌後以新打出的牌重新計算。</li>
     <li><b>碰牌</b>：可碰任何一家打出的牌。<b>過水碰</b>：同一輪可碰卻沒碰的牌，在解除前不能再碰同張；自己打牌、摸花補花、暗槓、自己補槓可解除（明槓不解除）。只限制碰，吃、槓不受影響。</li>
     <li><b>胡牌</b>：可胡任何一家打出的牌。<b>過水胡</b>：可胡卻沒胡（過／逾時／改選吃碰槓）時，當下整組聽牌在解除前都不能再胡（例如聽2/5/8萬過5萬，2/5/8萬都不能胡，含搶槓）；自己打牌、摸花補花、暗槓、自己補槓可解除（明槓不解除）。胡別人的牌、搶槓、自己摸到鎖定牌自摸都不行，必須打牌解除。</li>
     <li><b>明槓</b>：可槓對家、下家打出的牌，<b>不能槓上家打出的牌</b>。</li>
@@ -1946,6 +1949,7 @@ function renderActions(){
     if(g.timer&&g.timer.kind==='claims') h+=`<span class="timer-count">${timerRemaining()} 秒</span>`;
     if((g.myPongPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰這張</span>`;
     if((g.myWinPassLocks||[]).includes(c.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
+    if(g.myChowBackBlocked) h+=`<span class="claim-label">同輪不能用同一組搭子吃回來</span>`;
     if(c.acts.includes('win')) h+=`<button class="win" onclick="claim('win')">胡</button>`;
     if(c.acts.includes('kong')) h+=`<button onclick="claim('kong')">槓</button>`;
     if(c.acts.includes('pong')) h+=`<button onclick="claim('pong')">碰</button>`;
@@ -1959,8 +1963,10 @@ function renderActions(){
     h+=`<span class="claim-label">${claimFromLabel(g.lastDiscard.tile)}</span>`;
     if(!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰</span>`;
     if((g.myWinPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水胡：整組聽牌解除前都不能胡</span>`;
+    if(g.myChowBackBlocked) h+=`<span class="claim-label">同輪不能用同一組搭子吃回來</span>`;
     h+=tileEl(g.lastDiscard.tile,'claim-tile');
   } else if(canDiscard()){
+    if(g.myChowBackBlocked) h+=`<span class="claim-label">上家這張同輪不能吃回來</span>`;
     if(g.canSelfWin) h+=`<button class="win" onclick="selfWin()">自摸胡</button>`;
     if(g.mySelfWinBlocked) h+=`<span class="claim-label">明槓前已聽牌，本次補摸不能自摸，請打牌</span>`;
     if(g.myPassWinSelfBlocked) h+=`<span class="claim-label">過水胡鎖定中，摸到鎖定牌也不能自摸，請打牌解除</span>`;
