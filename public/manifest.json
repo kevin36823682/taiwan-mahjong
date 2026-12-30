@@ -1,12 +1,22 @@
 {
   "name": "台灣16張麻將",
   "short_name": "台灣麻將",
+  "description": "台灣16張麻將連線牌桌",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "lang": "zh-Hant",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
   "orientation": "landscape",
   "background_color": "#073d2a",
   "theme_color": "#073d2a",
+  "categories": [
+    "games"
+  ],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -18,6 +28,12 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any"
     }
   ]
