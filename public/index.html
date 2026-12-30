@@ -134,7 +134,23 @@
   /* 副露（吃/碰/槓）：各家最左手邊，角落保留區互不重疊、不擋棄牌/手牌/名牌/牌牆。
      不旋轉，邊界可預測；每區寬度容 3 組/列，5 組最多 2 列＋花牌 1 列。 */
   .meldbox { position:absolute; z-index:4; display:flex; flex-direction:column; gap:4px;
-    width:min(500px,46vmin,27vw); pointer-events:none; }
+    width:fit-content; max-width:min(500px,46vmin,27vw); pointer-events:none; }
+  /* 副露區標籤＋底色：自己（左下金色）與下家（右下藍色）不再左右鏡像混淆，
+     四家各有位置標籤（自己/下家/對家/上家＋名字）與不同底色邊框。 */
+  .meldbox:not(:empty) { padding:5px 7px; border-radius:12px; border:2px solid #ffffff55;
+    background:#00000038; box-shadow:0 4px 14px #0007; backdrop-filter:blur(2px); }
+  .meld-label { align-self:flex-start; max-width:100%; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; font-size:clamp(11px,1.9vmin,15px); font-weight:900; line-height:1.25;
+    padding:2px 9px; border-radius:99px; background:#ffffffdd; color:#17352a;
+    box-shadow:0 2px 6px #0008; }
+  #myMelds:not(:empty) { background:#f5b3012e; border-color:#ffd54d; }
+  #myMelds .meld-label { background:#ffd54d; color:#3a2a00; }
+  #meldRight:not(:empty) { background:#0284c73d; border-color:#38bdf8; }
+  #meldRight .meld-label { align-self:flex-end; background:#38bdf8; color:#082f49; }
+  #meldLeft:not(:empty) { background:#7c3aed33; border-color:#c4b5fd; }
+  #meldLeft .meld-label { background:#c4b5fd; color:#2e1065; }
+  #meldTop:not(:empty) { background:#db277733; border-color:#f9a8d4; }
+  #meldTop .meld-label { background:#f9a8d4; color:#500724; }
   .meldbox .melds { justify-content:flex-start; max-width:100%; flex-wrap:wrap; }
   .meldbox .flowers { max-width:100%; }
   .meldbox .flowers { justify-content:flex-start; flex-wrap:wrap; }
@@ -143,15 +159,15 @@
   #myFlowers { display:none; }
   /* 對家：他的最左手邊 = 畫面右上，但往中央靠（名牌右側、工具列之下），
      單列排開看得清楚，不再擠在右上角小小一團 */
-  #meldTop { top:calc(var(--sat) + 7dvh); left:calc(50% + 25vmin); width:min(900px,84vmin,calc(50vw - 25vmin - var(--sar) - 12px)); align-items:flex-start; }
+  #meldTop { top:calc(var(--sat) + 7dvh); left:calc(50% + 25vmin); max-width:min(900px,84vmin,calc(50vw - 25vmin - var(--sar) - 12px)); align-items:flex-start; }
   #meldTop .melds, #meldTop .flowers { justify-content:flex-start; flex-wrap:wrap; }
   /* 上家（左家，面朝東）：他的左手邊 = 畫面上方，放在左上保留區
      （房間碼之下、上家名牌/牌背之上），窄區每列 2 組避免碰到棄牌池 */
-  #meldLeft { left:calc(var(--sal) + 10px); top:calc(var(--sat) + 52px); width:min(360px,34vmin,calc(22vw - var(--sal))); align-items:flex-start; }
+  #meldLeft { left:calc(var(--sal) + 10px); top:calc(var(--sat) + 92px); max-width:min(360px,34vmin,calc(22vw - var(--sal))); align-items:flex-start; }
   /* 下家（右家，面朝西）：他的左手邊 = 畫面下方，放在右下保留區
      （自己手牌上方、下家名牌/牌背之下），窄區每列 2 組避免碰到棄牌池 */
   #meldRight { right:calc(var(--sar) + 10px); bottom:calc(var(--handH) + 6px);
-    width:min(360px,34vmin,calc(22vw - var(--sar))); max-width:calc(100dvw - var(--sal) - var(--sar) - 20px); align-items:flex-end; }
+    max-width:min(360px,34vmin,calc(22vw - var(--sar)),calc(100dvw - var(--sal) - var(--sar) - 20px)); align-items:flex-end; }
   #meldRight .melds, #meldRight .flowers { justify-content:flex-end; }
   /* 四家副露都放大看得清楚；對家/右家距離遠再大一級 */
   #meldTop .tile.meld-tile, #meldRight .tile.meld-tile { width:5.3vmin; height:7.6vmin; }
@@ -214,25 +230,17 @@
   #tenpaiHint .hint-entry.active { background:#ffcf3f; color:#3a2a00;
     border-color:#fff3b0; box-shadow:0 0 14px #ffcf3f99; }
   #tenpaiHint .hint-entry.active .remain { color:#3a2a00; }
-  /* 打了會聽牌的手牌標記 */
-  .tile.hand-tile.tenpai-discard { position:relative;
-    outline:3.5px solid #2ee66b; outline-offset:-3.5px; }
-  .tile.hand-tile.tenpai-discard::after { content:"聽"; position:absolute;
-    top:-14px; right:-6px; z-index:3; background:#178a4c; color:#fff;
-    font-size:clamp(13px,2vmin,17px); font-weight:800; line-height:1;
-    padding:4px 7px; border-radius:99px; border:2px solid #fff;
-    box-shadow:0 2px 6px #000a; pointer-events:none; }
-
-  /* 中央資訊 */
+  /* 中央只留輪次箭頭與自己的倒數；骰子＋圈風/第幾位莊移到左上角房號下方 */
   #center { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); z-index:5;
     display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none;
     max-width:min(280px,40vw); }
-  #centerInfo { background:#00000059; border:1px solid #ffffff2e; border-radius:10px;
-    padding:3px 8px; text-align:center; font-size:clamp(10px,1.55vmin,13px); line-height:1.3;
-    box-shadow:0 2px 8px #0007; max-width:min(280px,40vw); }
-  .dice { display:inline-flex; gap:3px; vertical-align:-7px; margin-right:4px; }
-  .dice svg { width:clamp(22px,3.6vmin,30px); height:clamp(22px,3.6vmin,30px); }
-  .center-round { display:block; font-size:clamp(12px,2vmin,16px); font-weight:800; color:#ffe28a; white-space:nowrap; }
+  #diceInfo { position:absolute; top:calc(48px + var(--sat)); left:calc(6px + var(--sal)); z-index:30;
+    display:none; align-items:center; gap:7px; pointer-events:none;
+    background:#00000077; border:1px solid #ffffff2e; border-radius:10px;
+    padding:4px 10px; box-shadow:0 2px 8px #0007; white-space:nowrap; }
+  .dice { display:inline-flex; gap:3px; }
+  .dice svg { width:clamp(20px,3.2vmin,26px); height:clamp(20px,3.2vmin,26px); }
+  .dice-round { font-size:clamp(12px,2vmin,15px); font-weight:800; color:#ffe28a; white-space:nowrap; }
   #turnArrow { font-size:clamp(20px,3.6vmin,30px); color:#ffcf3f;
     text-shadow:0 2px 6px #000,0 0 12px #ffcf3f88; transition:transform .25s;
     line-height:1; width:1.5em; height:1.5em; display:flex; align-items:center;
@@ -394,6 +402,8 @@
     padding:8px; border:2px solid #ffffff2a; border-radius:12px; background:#ffffff0d; }
   .remaining-wall-tiles { display:flex; flex-wrap:wrap; justify-content:center;
     gap:3px; width:100%; }
+  /* display:flex 會蓋過 hidden 屬性的預設 display:none，必須明示，否則牌牆收不起來 */
+  .remaining-wall-tiles[hidden] { display:none !important; }
   .remaining-wall-tiles .tile.meld-tile { width:clamp(24px,4.2vw,38px);
     height:auto; aspect-ratio:48/69; flex:none; }
   .remaining-wall-toggle { align-self:center; padding:8px 22px; font-size:16px; }
@@ -531,7 +541,7 @@
       </div>
       <div class="err" id="homeErr"></div>
       <div class="hint">開桌後在等待室按「分享連結」傳給朋友，朋友點連結就會自動帶入房號，輸入名字即可加入。<br>
-      人數不足自動補電腦。建議按「全畫面」橫向遊玩。</div>
+      電腦由桌主在等待室手動新增（可取消），真人加入會自動踢掉一位電腦；滿 4 位才能開始。建議按「全畫面」橫向遊玩。</div>
     </div>
   </div>
 
@@ -552,7 +562,6 @@
     <div id="center">
       <div id="turnArrow">▼</div>
       <div id="timerBadge" role="timer" aria-live="off"></div>
-      <div id="centerInfo"></div>
       <div id="log"></div>
     </div>
     <div id="myFlowers"></div>
@@ -564,6 +573,7 @@
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
   <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
+  <div id="diceInfo" aria-live="off"></div>
   <div id="toolbar" style="display:none">
     <button id="menuBtn" class="secondary" aria-expanded="false" aria-controls="toolbarPanel"
       title="開啟／收合選單（語音、喊牌、聽牌提示、規則／台數說明、全畫面、離開牌桌）">☰ 設定</button>
@@ -981,6 +991,7 @@ const RULES_HTML=`
     <li>台灣 16 張麻將，144 張含 8 張花牌；伺服器洗牌發牌，每人只看得到自己的手牌。</li>
     <li>開局抓位決定東、南、西、北座位，東家為莊；座位整場固定。底/台與圈數（1–4 圈）由桌主開桌時設定。</li>
     <li>莊家胡牌或流局連莊，連莊無上限；牌牆剩 16 張流局。打完設定圈數後，先看最後一局結算，按「下一步：查看總結」才看累計金額與排名。</li>
+    <li><b>電腦手動新增</b>：等待室由桌主逐位新增／取消電腦，不自動遞補；真人＋電腦滿 4 位才能開始。真人加入時若滿座，會自動踢掉一位電腦讓位。</li>
     <li><b>結算同意下一局</b>：每局結算後，全體真人玩家都按「同意下一局」才開始下一局（電腦自動同意），結算畫面會顯示誰已同意、誰還在等；同時有 10 秒倒數，時間到還沒全員同意也會自動開始下一局。最後一局結算不適用，直接進總結流程。</li>
     <li><b>結算四家手牌與剩餘牌牆</b>：每局結束（胡牌或流局）的結算畫面會顯示四家完整手牌（花牌＋副露＋暗牌，暗槓翻開），胡家整列金框高亮、胡牌張隔開放在最右邊，剩餘牌牆預設隱藏，按「顯示剩餘牌牆」按鈕可展開全部牌面與張數（依摸牌順序，第一張是下一張會摸到的牌），再按一次隱藏；牌局進行中仍只看得到自己的手牌。</li>
   </ul>
@@ -1029,7 +1040,7 @@ const RULES_HTML=`
   </ul>
   <h3>其他</h3>
   <ul>
-    <li>聽牌提示可在「☰ 設定」開關，顯示聽哪幾張、打哪張會聽、估計剩餘張數與胡該張的台數（放槍台數，自摸不同時另標自摸台數）；只計算自己手牌。</li>
+    <li>聽牌提示可在「☰ 設定」開關：自己回合選到要打的牌，才跳出打這張會聽哪幾張、估計剩餘張數與胡該張的台數（放槍台數，自摸不同時另標自摸台數），沒選不顯示；已聽牌時顯示目前聽的牌。只計算自己手牌。</li>
     <li>選中手牌時，四家棄牌池與吃/碰/槓副露裡相同的牌會綠框亮起，方便看現物；再點一次取消選取或打出後亮框清除。</li>
     <li>洗牌、抓位與骰子使用加密亂數；電腦只用自己的手牌判斷。</li>
   </ul>`;
@@ -1519,8 +1530,11 @@ function meldTilesHTML(m){
     ? '<div class="tile meld-tile tile-back" title="暗槓"></div>'
     : tileEl(t,'meld-tile',same(t))).join('');
 }
-function meldFlowerHTML(seat){
+function meldFlowerHTML(seat, positionLabel){
   const g=view.game; let h='';
+  if(!g.flowers[seat].length && !g.melds[seat].length) return '';
+  const p=view.players[seat];
+  h+='<div class="meld-label">'+escapeHtml(positionLabel||'')+(p?'・'+escapeHtml(p.name):'')+'</div>';
   if(g.flowers[seat].length)
     h+='<div class="flowers">'+g.flowers[seat].map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
   if(g.melds[seat].length)
@@ -1649,11 +1663,11 @@ function render(){
   $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false);
   $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true);
   $('seatRight').innerHTML=nameplateHTML(right)+backsHTML(right,true);
-  $('meldTop').innerHTML=meldFlowerHTML(top);
-  $('meldLeft').innerHTML=meldFlowerHTML(left);
-  $('meldRight').innerHTML=meldFlowerHTML(right);
+  $('meldTop').innerHTML=meldFlowerHTML(top,'對家');
+  $('meldLeft').innerHTML=meldFlowerHTML(left,'上家');
+  $('meldRight').innerHTML=meldFlowerHTML(right,'下家');
   $('seatBottom').innerHTML=nameplateHTML(mySeat);
-  $('myMelds').innerHTML=meldFlowerHTML(mySeat);
+  $('myMelds').innerHTML=meldFlowerHTML(mySeat,'自己');
   $('poolTop').innerHTML=poolHTML(top);
   $('poolLeft').innerHTML=poolHTML(left);
   $('poolRight').innerHTML=poolHTML(right);
@@ -1668,11 +1682,8 @@ function render(){
   }
   hand.sort((a,b)=>a-b);
   const forbidden=(canDiscard()&&g.myForbiddenDiscards)?g.myForbiddenDiscards:[];
-  const discardHintTiles=(tenpaiHintOn&&canDiscard()&&g.myDiscardHints)
-    ? g.myDiscardHints.map(x=>x.discard) : [];
   const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+
-    (forbidden.includes(t)?' forbidden-tile':'')+
-    (discardHintTiles.includes(t)?' tenpai-discard':'');
+    (forbidden.includes(t)?' forbidden-tile':'');
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
     (drawn!==null?tileEl(drawn,'hand-tile drawn'+tileCls(drawn)):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
@@ -1684,20 +1695,24 @@ function render(){
       else { selectedTile=t; syncSelectedTile(t); beep(660,.05); render(); }
     };
   });
-  // 聽牌提示（伺服器只算自己手牌）：已聽牌顯示聽的牌；
-  // 自己回合摸入後顯示「打X聽Y剩Z」清單（手牌上也有綠色聽標記）
+  // 聽牌提示（伺服器只算自己手牌）：自己回合選到要打的牌才跳出
+  // 「打X聽Y剩Z・N台」（未聽牌也明示）；沒選不顯示打牌提示，避免資訊太多。
+  // 已聽牌且不在出牌階段時，維持顯示目前聽的牌。
   const th=$('tenpaiHint');
-  if(tenpaiHintOn && view.phase==='playing' && g.myWaits && g.myWaits.length){
+  const selectedHint=(tenpaiHintOn && view.phase==='playing' && canDiscard() &&
+      selectedTile!==null)
+    ? (g.myDiscardHints||[]).find(x=>x.discard===selectedTile) : null;
+  if(tenpaiHintOn && view.phase==='playing' && canDiscard() && selectedTile!==null){
+    th.style.display='flex';
+    th.innerHTML=selectedHint
+      ? '<span class="hint-entry active">打'+tileEl(selectedHint.discard,'')+'聽'+
+        selectedHint.waits.map(w=>tileEl(w.tile,'')+
+        `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)).join('')+'</span>'
+      : '<span class="hint-entry active">打'+tileEl(selectedTile,'')+'未聽牌</span>';
+  } else if(tenpaiHintOn && view.phase==='playing' && g.myWaits && g.myWaits.length){
     th.style.display='flex';
     th.innerHTML='<span class="hint-entry">聽牌 '+g.myWaits.map(w=>tileEl(w.tile,'')+
       `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)).join('')+'</span>';
-  } else if(tenpaiHintOn && view.phase==='playing' && canDiscard() &&
-      g.myDiscardHints && g.myDiscardHints.length){
-    th.style.display='flex';
-    th.innerHTML=g.myDiscardHints.map(x=>
-      `<span class="hint-entry${selectedTile===x.discard?' active':''}">打`+
-      tileEl(x.discard,'')+'聽'+x.waits.map(w=>tileEl(w.tile,'')+
-      `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)).join('')+'</span>').join('');
   } else th.style.display='none';
   // 提示面板放大/換行時，把自己棄牌池上移到面板上方，避免互相遮擋
   const poolB=$('poolBottom');
@@ -1713,12 +1728,12 @@ function render(){
   $('turnArrow').title='輪到 '+view.players[g.current].name;
   $('turnArrow').setAttribute('aria-label','輪到 '+view.players[g.current].name);
   $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
-  // 中央只顯示骰子＋目前圈風與第幾位莊，不顯示其他文字（箭頭、倒數、名牌保留）
-  const centerRound=`${WINDS[g.windRound||0]}風圈・第${(g.dealer||0)+1}位莊`;
-  $('centerInfo').innerHTML=((g.dice&&g.dice.length)
+  // 左上角房號下方顯示骰子＋目前圈風與第幾位莊；中央只留箭頭與自己的倒數
+  const diceRound=`${WINDS[g.windRound||0]}風圈・第${(g.dealer||0)+1}位莊`;
+  $('diceInfo').innerHTML=((g.dice&&g.dice.length)
     ? `<span class="dice" role="img" aria-label="骰子 ${g.dice.join('、')}">${g.dice.map(diceSVG).join('')}</span>` : '')+
-    `<span class="center-round">${centerRound}</span>`;
-  $('centerInfo').style.display=$('centerInfo').innerHTML?'':'none';
+    `<span class="dice-round">${diceRound}</span>`;
+  $('diceInfo').style.display='flex';
   $('log').textContent='';
   updateTimerBadge();
   // 抓位結果：開局顯示約 5 秒（座位整場固定，東家莊；門風另由骰子決定）
@@ -1883,9 +1898,15 @@ function declareMiji(t){ if(confirm('宣告咪機？之後鎖牌自動摸打、�
 function selfKong(kind,tile){ act({type:'selfKong',kind,tile}); }
 
 function renderLobby(){
+  $('diceInfo').style.display='none';
   $('overlay').style.display='flex';
   const isHost=mySeat===view.hostSeat;
-  const seats=view.players.map((p,i)=>p?`${i+1}. ${escapeHtml(p.name)}${i===view.hostSeat?'（桌主）':''}${(!p.bot&&p.online===false)?' <span style="color:#ff6b6b;font-weight:900">🔴斷線</span>':''}`:`${i+1}. 等待加入…（開始後電腦補位）`).join('<br>');
+  const full=view.players.every(Boolean);
+  const seats=view.players.map((p,i)=>{
+    if(!p) return `${i+1}. 空位（等待真人加入）${isHost?` <button class="botBtn" data-add-bot="${i}" style="width:auto;padding:4px 14px;font-size:15px">＋新增電腦</button>`:''}`;
+    const botCtl=(isHost&&p.bot)?` <button class="botBtn" data-remove-bot="${i}" style="width:auto;padding:4px 14px;font-size:15px;background:#d92b2b;color:#fff">取消電腦</button>`:'';
+    return `${i+1}. ${escapeHtml(p.name)}${p.bot?'（電腦）':''}${i===view.hostSeat?'（桌主）':''}${(!p.bot&&p.online===false)?' <span style="color:#ff6b6b;font-weight:900">🔴斷線</span>':''}${botCtl}`;
+  }).join('<br>');
   $('overlayCard').className='card';
   $('overlayCard').innerHTML=`
     <h2 style="margin:0;text-align:center">等待室</h2>
@@ -1895,7 +1916,7 @@ function renderLobby(){
     <div style="text-align:center;font-size:20px">房間代碼 <b style="letter-spacing:3px;color:#ffcf3f">${view.code}</b></div>
     <div class="result-line">${seats}</div>
     <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}｜吃碰 ${view.settings.claimSeconds?view.settings.claimSeconds+' 秒':'不限'}｜出牌 ${view.settings.discardSeconds?view.settings.discardSeconds+' 秒':'不限'}</div>
-    ${isHost?'<button id="startBtn">開始遊戲（抓位，空位補電腦）</button><button id="cancelRoomBtn" style="background:#d92b2b;color:#fff">取消開桌（解散房間）</button>':'<div class="hint">等待桌主開始…</div><button id="leaveRoomBtn" style="background:#d92b2b;color:#fff">離開房間</button>'}`;
+    ${isHost?`<button id="startBtn" ${full?'':'disabled style="opacity:.45"'}>開始遊戲（抓位）${full?'':'（還差 '+(4-view.players.filter(Boolean).length)+' 位）'}</button><div class="hint">電腦手動新增／取消；真人加入會自動踢掉一位電腦</div><button id="cancelRoomBtn" style="background:#d92b2b;color:#fff">取消開桌（解散房間）</button>`:'<div class="hint">等待桌主開始…</div><button id="leaveRoomBtn" style="background:#d92b2b;color:#fff">離開房間</button>'}`;
   $('shareLinkBtn').onclick=async()=>{
     const url=shareJoinUrl(location.origin,view.code);
     const text=shareRoomText(view,url);
@@ -1915,6 +1936,8 @@ function renderLobby(){
     localStorage.removeItem('mj_code'); localStorage.removeItem('mj_token');
     location.reload();
   };
+  document.querySelectorAll('[data-add-bot]').forEach(b=>b.onclick=()=>act({type:'addBot',seat:Number(b.dataset.addBot)}));
+  document.querySelectorAll('[data-remove-bot]').forEach(b=>b.onclick=()=>act({type:'removeBot',seat:Number(b.dataset.removeBot)}));
   if(isHost) $('cancelRoomBtn').onclick=()=>exitLobby('cancelRoom','確定取消開桌？房間會解散，其他玩家將回到首頁。');
   else $('leaveRoomBtn').onclick=()=>exitLobby('leaveRoom','確定離開房間？');
   if(isHost) $('startBtn').onclick=async()=>{
@@ -2167,7 +2190,14 @@ function renderResult(){
   $('overlayCard').className='card result-card';
   $('overlayCard').innerHTML=h;
   const rwb=$('remainingWallBtn');
-  if(rwb) rwb.onclick=()=>{ remainingWallVisible=!remainingWallVisible; renderResult(); };
+  if(rwb) rwb.onclick=()=>{
+    remainingWallVisible=!remainingWallVisible;
+    const tiles=$('remainingWallTiles');
+    if(tiles) tiles.hidden=!remainingWallVisible;
+    rwb.setAttribute('aria-expanded',String(remainingWallVisible));
+    const wall=(view.game&&view.game.result&&view.game.result.remainingWall)||[];
+    rwb.textContent=remainingWallVisible?'隱藏剩餘牌牆':'顯示剩餘牌牆（共 '+wall.length+' 張）';
+  };
   const nb=$('readyBtn'); if(nb&&!nb.disabled) nb.onclick=()=>act({type:'readyNextHand'});
   const sb=$('summaryBtn'); if(sb) sb.onclick=()=>act({type:'viewSummary'});
   const shot=$('shotBtn'); if(shot){ shot.onclick=saveSummaryShot; ensureSummaryShot(); }
