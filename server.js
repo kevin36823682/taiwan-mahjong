@@ -128,16 +128,23 @@ function visibleCounts(room, seat, hand) {
 }
 function hypotheticalWaitTai(room, seat, hand, tile) {
   // 以目前莊家/連莊、門風、圈風、花、副露、咪機狀態試算胡這張的台數。
-  // tai = 胡別人打的牌（放槍）台數；taiSelf = 自摸台數（門清/自摸/平胡等會不同）。
+  // tai = 閒家放槍台數；taiRonDealer = 莊家放槍台數（閒家胡莊家時，
+  // 結算另加莊家/連莊台，連n拉n=2n+1；自己是莊家時 calcTai 已含莊家台，不重複加）；
+  // taiSelf = 自摸台數（門清/自摸/平胡等會不同）。前端依目前情境只顯示其中一種：
+  // 自己回合摸牌顯示自摸台，別人打牌顯示該放槍者（莊家/閒家）的放槍台。
   // 海底/槓上/搶槓等時機台無法預知，不列入試算。
   const g = room.game;
   const winType = isWinning(hand.concat(tile), g.melds[seat].length, room.settings.ligu);
-  if (!winType) return { tai: 0, taiSelf: 0 };
+  if (!winType) return { tai: 0, taiRonDealer: 0, taiSelf: 0 };
   const original = g.hands[seat];
   try {
     g.hands[seat] = hand.concat(tile);
+    const tai = calcTai(room, seat, winType, false, { tile }).total;
+    const dealerExtra = (Number.isInteger(g.dealer) && seat !== g.dealer)
+      ? 1 + (g.dealerStreak || 0) * 2 : 0;
     return {
-      tai: calcTai(room, seat, winType, false, { tile }).total,
+      tai,
+      taiRonDealer: tai + dealerExtra,
       taiSelf: calcTai(room, seat, winType, true, { tile }).total,
     };
   } finally { g.hands[seat] = original; }
@@ -366,6 +373,39 @@ function winningWaitTai(room, seat, winTile) {
   return null;
 }
 
+/* 暗刻數：暗槓算暗刻；手牌刻子算暗刻，但放槍胡的那張補成的刻子不算暗刻
+   （自摸補成的算）。多種拆解取暗刻最多者。 */
+function concealedPungCount(hand, melds, selfDraw, winTile) {
+  let best = melds.filter(m => m.type === 'ankan').length;
+  const setsNeeded = 5 - melds.length;
+  if (setsNeeded < 0) return best;
+  const c = counts(hand);
+  const ronPungTile = (!selfDraw && Number.isInteger(winTile) && c[winTile] === 3) ? winTile : -1;
+  const search = (cc, needed, pungs) => {
+    if (needed === 0) {
+      if (cc.every(v => v === 0)) best = Math.max(best, melds.filter(m => m.type === 'ankan').length + pungs);
+      return;
+    }
+    const i = cc.findIndex(v => v > 0);
+    if (i < 0) return;
+    if (cc[i] >= 3) {
+      cc[i] -= 3;
+      search(cc, needed - 1, pungs + (i === ronPungTile ? 0 : 1));
+      cc[i] += 3;
+    }
+    if (i < 27 && i % 9 <= 6 && cc[i + 1] > 0 && cc[i + 2] > 0) {
+      cc[i]--; cc[i + 1]--; cc[i + 2]--;
+      search(cc, needed - 1, pungs);
+      cc[i]++; cc[i + 1]++; cc[i + 2]++;
+    }
+  };
+  for (let pair = 0; pair < 34; pair++) {
+    if (c[pair] < 2) continue;
+    const rest = c.slice(); rest[pair] -= 2;
+    search(rest, setsNeeded, 0);
+  }
+  return best;
+}
 /* ---------- 台數計算（常見台，見 README） ----------
    ctx: {tile, haidi, gangShang, qiangGang} 時機台旗標 */
 function calcTai(room, seat, winType, selfDraw, ctx = {}) {
@@ -430,6 +470,14 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
       else if (hc[t] % 3 !== 0) { ok = false; break; }
     }
     if (ok && pairs === 1 && melds.every(m => m.type !== 'chow')) add('碰碰胡', 4);
+  }
+  // 三暗刻2／四暗刻5／五暗刻8（只計最高一項；暗槓算暗刻，
+  // 放槍補成的刻子不算暗刻，自摸補成的算）
+  if (winType === 'standard') {
+    const anko = concealedPungCount(hand, melds, selfDraw, ctx.tile);
+    if (anko >= 5) add('五暗刻', 8);
+    else if (anko === 4) add('四暗刻', 5);
+    else if (anko === 3) add('三暗刻', 2);
   }
   // 混一色 / 清一色
   const suits = new Set(allTiles.filter(t => t < 27).map(t => Math.floor(t / 9)));
@@ -615,7 +663,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -682,6 +730,7 @@ function startHand(room) {
   g.nextHandReady = null; g.nextHandDeadline = null; // 新局開始，清除上一局同意狀態
   g.ownTurnCounts = [0,0,0,0]; // 各家自己的摸牌回合數（碰後同回合不可補槓，下一輪自己摸牌才可）
   g.pongPassLocks = [[],[],[],[]]; // 過水碰：過碰同張牌在自己下次打牌前不可再碰
+  g.chowBackLocks = [[],[],[],[]]; // 同輪吃回鎖：棄牌當下與棄牌成順的搭子組合，本輪不可用同一搭子吃
   g.winPassLocks = [[],[],[],[]]; // 過水胡：過胡時整組聽牌在解除前都不可再胡
   g.endSummaryViewed = [false,false,false,false]; // 最後一局先看胡牌結算，按下一步才看總結（各家獨立、伺服器同步）
   // 發牌 16 張（含補花）
@@ -818,9 +867,18 @@ function maybeAutoMiji(room) {
   }, 700);
 }
 
+/* 牌牆只剩留16張時仍可暗槓/補槓，但不補牌、不能槓上自摸，
+   槓成立後不打牌、直接流局。補摸若先摸到花牌還要再補一張，
+   連花牌一起算；補完會低於16張時同樣不補牌、槓後直接流局。 */
+function canKongReplacement(g) {
+  let i = g.wall.length - 1, flowers = 0;
+  while (i >= 0 && g.wall[i] >= 34) { flowers++; i--; }
+  return g.wall.length - flowers - 1 >= 16;
+}
 function selfKongOptions(room, seat) {
   const g = room.game;
   if (g.miji && g.miji[seat]) return []; // 咪機鎖牌不能槓
+  // 只剩16張仍可暗槓/補槓，只是不補牌、槓後直接流局（見 finishSelfKong）
   const opts = [];
   const c = counts(g.hands[seat]);
   for (let t = 0; t < 34; t++) if (c[t] === 4) opts.push({ kind: 'ankan', tile: t });
@@ -842,6 +900,53 @@ function chowForbidden(tile, combo) {
   if (combo.every(t => t < tile) && tile % 9 >= 3) out.push(tile - 3);
   if (combo.every(t => t > tile) && tile % 9 <= 5) out.push(tile + 3);
   return out;
+}
+/* 同輪吃回鎖（過水吃）：不是整張牌一律鎖 ±3，而是看棄牌當下
+   手牌裡哪些「搭子」與棄牌組成順子，只鎖用同一組搭子吃的組合。
+   例：5、6、7條打 5條，搭子 6、7 與 5 成順，本輪上家打 5條
+   不能用 6、7 吃回，打 8條也不能用 6、7 吃 6、7、8。
+   例：1、2、3條＋6、7條打 2條，只有搭子 1、3 與 2 成順被鎖；
+   上家打 5條仍可用另一組搭子 6、7 吃 5、6、7。
+   鎖定組合在自己打牌當下依手牌固定，自己下次打牌時重新計算。
+   只限制吃，碰/槓/胡不受影響。電腦宣告同樣只用 doDiscard 的 acts。 */
+function chowBackLockCombos(hand, tile) {
+  if (tile >= 27) return [];
+  const rest = hand.slice();
+  const idx = rest.indexOf(tile);
+  if (idx === -1) return [];
+  rest.splice(idx, 1); // 只移除要打出的那一張，再看剩餘搭子
+  const suitStart = Math.floor(tile / 9) * 9, r = tile % 9, out = [];
+  for (let start = r - 2; start <= r; start++) {
+    if (start < 0 || start > 6) continue;
+    const seq = [suitStart + start, suitStart + start + 1, suitStart + start + 2];
+    const pair = seq.filter(t => t !== tile);
+    if (pair.every(t => rest.includes(t))) out.push(pair);
+  }
+  return out;
+}
+function chowBackLocks(g) {
+  if (!Array.isArray(g.chowBackLocks) || g.chowBackLocks.length !== 4)
+    g.chowBackLocks = [[], [], [], []];
+  return g.chowBackLocks;
+}
+function isChowBackComboLocked(g, seat, combo) {
+  const key = combo.slice().sort((a, b) => a - b).join(',');
+  return chowBackLocks(g)[seat].some(pair =>
+    Array.isArray(pair) && pair.slice().sort((a, b) => a - b).join(',') === key);
+}
+function allowedChowCombos(g, seat, hand, tile) {
+  return chowCombos(hand, tile).filter(combo => !isChowBackComboLocked(g, seat, combo));
+}
+function isChowBackBlocked(g, seat, hand, tile) {
+  const combos = chowCombos(hand, tile);
+  return combos.length > 0 && allowedChowCombos(g, seat, hand, tile).length === 0;
+}
+function chowCombos(hand, tile) {
+  const combos = [], r = tile % 9;
+  if (r >= 2 && hand.includes(tile - 2) && hand.includes(tile - 1)) combos.push([tile - 2, tile - 1]);
+  if (r >= 1 && r <= 7 && hand.includes(tile - 1) && hand.includes(tile + 1)) combos.push([tile - 1, tile + 1]);
+  if (r <= 6 && hand.includes(tile + 1) && hand.includes(tile + 2)) combos.push([tile + 1, tile + 2]);
+  return combos;
 }
 /* 過水碰：可碰卻沒碰（過／逾時／被優先權跳過／改選其他宣告）的牌，
    在解除前不能再碰同張；自己打牌、摸花補花、暗槓、自己補槓可解除
@@ -912,6 +1017,7 @@ function doDiscard(room, seat, tile) {
   if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(tile)) return false; // 食替
   g.forbidden = null;
   clearPassLocks(g, seat); // 自己已打牌，過水碰/過水胡解除
+  chowBackLocks(g)[seat] = chowBackLockCombos(g.hands[seat], tile); // 同輪吃回鎖：只鎖棄牌當下與棄牌成順的搭子（須在移除棄牌前算）
   clearGameTimer(room, 'discard');
   if (Array.isArray(g.selectedTiles)) g.selectedTiles[seat] = null;
   if (g.openKongNoSelfWinSeat === seat) g.openKongNoSelfWinSeat = null; // 已打牌，限制結束
@@ -939,17 +1045,18 @@ function doDiscard(room, seat, tile) {
       continue;
     }
     const cnt = g.hands[s].filter(t => t === tile).length;
-    if (cnt >= 3 && canClaimKong(seat, s)) acts.push('kong'); // 明槓不能槓上家
-    if (cnt >= 2 && !isPongPassLocked(g, s, tile)) acts.push('pong'); // 過水碰鎖定中不給碰
-    if (s === (seat + 1) % 4 && tile < 27) {
-      const h = g.hands[s];
-      const combos = [];
-      const base = Math.floor(tile / 9) * 9, r = tile % 9;
-      if (r >= 2 && h.includes(tile - 2) && h.includes(tile - 1)) combos.push([tile - 2, tile - 1]);
-      if (r >= 1 && r <= 7 && h.includes(tile - 1) && h.includes(tile + 1)) combos.push([tile - 1, tile + 1]);
-      if (r <= 6 && h.includes(tile + 1) && h.includes(tile + 2)) combos.push([tile + 1, tile + 2]);
-      if (combos.length) acts.push('chow');
-      if (combos.length) claims[s] = { acts, combos, response: null };
+    const noNextDraw = g.wall.length - 16 <= 3; // 可摸牌=牌牆-留16張流局；可摸<=3張時其他三家先摸、宣告者已無下一手可摸，只能胡，不能吃碰槓（明槓）；可摸>=4張才可吃碰明槓；自己回合補槓/暗槓不受此限（只剩16張仍可槓，但不補牌、槓後直接流局）
+    if (!noNextDraw && cnt >= 3 && canClaimKong(seat, s)) acts.push('kong'); // 明槓不能槓上家
+    if (!noNextDraw && cnt >= 2 && !isPongPassLocked(g, s, tile)) acts.push('pong'); // 過水碰鎖定中不給碰
+    if (!noNextDraw && s === (seat + 1) % 4 && tile < 27) {
+      const allCombos = chowCombos(g.hands[s], tile);
+      const combos = allowedChowCombos(g, s, g.hands[s], tile); // 只排除被鎖的同一搭子，其他搭子可吃
+      if (combos.length) {
+        acts.push('chow');
+        claims[s] = { acts, combos, response: null };
+      } else if (allCombos.length && acts.length) {
+        claims[s] = { acts, combos: [], response: null, chowBackBlocked: true };
+      }
     }
     if (acts.length && !claims[s]) claims[s] = { acts, combos: [], response: null };
     else if (claims[s]) claims[s].acts = acts;
@@ -1439,7 +1546,21 @@ function executeAddedKong(room, seat, tile, announce = true) {
   log(room, room.players[seat].name + ' 補槓 ' + TILE_NAMES[tile]);
   if (announce) callEvent(room, seat, '槓'); // 搶槓窗口已宣告過者不重喊
   g.openKongNoSelfWinSeat = null; // 自己摸到補槓可槓上自摸，即使已聽牌
+  finishSelfKong(room, seat);
+  return true;
+}
+/* 自家槓成立後：補摸不吃掉留16張才補牌；只剩16張（或補花連補
+   會低於16張）不補牌、不能槓上自摸，也不打牌，直接流局。 */
+function finishSelfKong(room, seat) {
+  const g = room.game;
   g.current = seat;
+  if (!canKongReplacement(g)) {
+    g.drawnTile = null;
+    g.drawnInfo = null;
+    log(room, room.players[seat].name + ' 槓後只剩16張，不補牌直接流局');
+    endHandDraw(room);
+    return;
+  }
   g.drawnTile = drawTile(room, seat, 'kong');
   g.turnPhase = 'discard';
   maybeBotAct(room);
@@ -1452,10 +1573,8 @@ function doSelfKong(room, seat, opt) {
     clearPassLocks(g, seat); // 暗槓解除過水碰/過水胡
     log(room, room.players[seat].name + ' 暗槓'); callEvent(room, seat, '槓');
     g.openKongNoSelfWinSeat = null; // 暗槓可槓上自摸，即使已聽牌
-    g.drawnTile = drawTile(room, seat, 'kong');
-    g.turnPhase = 'discard';
-    maybeBotAct(room);
-    return;
+    finishSelfKong(room, seat);
+    return true;
   }
   // 補槓：先開搶槓窗口，他家可胡這張（搶槓），無人胡才成立
   clearPassLocks(g, seat); // 自己補槓解除過水碰/過水胡
@@ -1465,7 +1584,7 @@ function doSelfKong(room, seat, opt) {
     if (!isWinPassLocked(g, s, opt.tile) && isWinning(g.hands[s].concat(opt.tile), g.melds[s].length, room.settings.ligu))
       claims[s] = { acts: ['win'], combos: [], response: null }; // 過水胡鎖定中不可搶槓胡鎖定牌
   }
-  if (!Object.keys(claims).length) { executeAddedKong(room, seat, opt.tile); return; }
+  if (!Object.keys(claims).length) { executeAddedKong(room, seat, opt.tile); return true; }
   g.pendingKong = { seat, tile: opt.tile };
   g.lastDiscard = { tile: opt.tile, from: seat, kongRob: true };
   g.claims = claims;
@@ -1476,6 +1595,7 @@ function doSelfKong(room, seat, opt) {
   for (const s of Object.keys(claims))
     if (room.players[s].bot) setTimeout(() => botClaim(room, Number(s)), BOT_DELAY * 0.8);
   armClaimsTimer(room, claims); // 搶槓宣告同吃碰倒數，逾時視為過
+  return true;
 }
 
 /* ---------- 語音對話 signaling（WebRTC 中繼） ----------
@@ -1570,6 +1690,11 @@ function playerView(room, seat, now = Date.now()) {
       myForbiddenDiscards: (g.forbidden && g.forbidden.seat === seat) ? g.forbidden.tiles.slice() : [],
       myPongPassLocks: seat >= 0 ? pongPassLocks(g)[seat].slice() : [],
       myWinPassLocks: seat >= 0 ? winPassLocks(g)[seat].slice() : [],
+      myChowBackLocks: seat >= 0 ? chowBackLocks(g)[seat].map(pair => pair.slice()) : [],
+      // 同輪吃回被擋：上家這張所有吃法都用到被鎖搭子時，前端顯示提示（無其他宣告時不開宣告窗）
+      myChowBackBlocked: !!(seat >= 0 && room.phase === 'playing' && g.lastDiscard && !g.lastDiscard.kongRob &&
+        g.lastDiscard.from === (seat + 3) % 4 && g.lastDiscard.tile < 27 &&
+        !(g.miji && g.miji[seat]) && isChowBackBlocked(g, seat, g.hands[seat], g.lastDiscard.tile)),
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
       mijiEvent: g.mijiEvent || null, callEvent: g.callEvent || null,
@@ -1889,4 +2014,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => console.log('Mahjong server listening on ' + PORT));
 }
-module.exports = { server, rooms, maskedMelds, isWinning, calcTai, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot };
+module.exports = { server, rooms, maskedMelds, isWinning, calcTai, concealedPungCount, winningWaitTai, buildWall, TILE_NAMES, pickRonWinner, openingForSum, rollDice, seatWindOf, chowForbidden, botDiscardTile, handleSignal, voicePresence, isPinghu, selfDrawContext, claimPriority, canResolveClaimsEarly, tenpaiWaits, discardTenpaiHints, hypotheticalWaitTai, canClaimKong, isPongPassLocked, recordPongPasses, chowBackLockCombos, isChowBackComboLocked, allowedChowCombos, isChowBackBlocked, chowCombos, isWinPassLocked, recordWinPasses, clearPassLocks, drawTile, doDiscard, canDeclareMiji, declareMiji, settleWin, isTenpaiHand, canSelfWin, selfWinBlocked, passWinSelfBlocked, resolveClaims, doSelfKong, playerView, handleAction, finishHand, botActNow, botMijiDecision, selfKongOptions, canKongReplacement, nextDraw, BOT_MIJI_MIN_REMAINING, BOT_MIJI_PROBABILITY, sanitizeSettings, roomInfo, sanitizeTimerSeconds, TIMER_SECONDS_OPTIONS, armDiscardTimer, armClaimsTimer, timeoutDiscard, timeoutClaims, autoDiscardTile, watchdogTick, agreeNextHand, allNextHandReady, settlementAllHands, startNextHand, NEXT_HAND_READY_SECONDS, touchPlayer, setPlayerPresence, callEvent, isPlayerOnline, OFFLINE_AFTER_MS, serverStats, cleanupEmptyRooms, EMPTY_ROOM_GRACE_MS, addBot, removeBot };
