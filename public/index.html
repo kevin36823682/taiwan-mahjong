@@ -1032,42 +1032,106 @@ window.addEventListener('resize',syncAppHeight);
 window.addEventListener('orientationchange',()=>setTimeout(syncAppHeight,300));
 if(window.visualViewport) window.visualViewport.addEventListener('resize',syncAppHeight);
 $('iosHintClose').onclick=()=>{ $('iosHint').style.display='none'; };
+/* 全畫面持久化：瀏覽器規定 requestFullscreen 必須由使用者手勢觸發，
+   無法在結算／換局時無手勢自動重進。因此：
+   - 預設想全畫面（mj_fullscreen 未設 'off'），第一次點按畫面任何處
+     （輸入框／下拉／分享／儲存圖除外）就自動進入，不必先按全畫面按鈕。
+   - 遊戲結束／結算／下一局都不主動退出全畫面（exitFullscreen 只在使用者
+     自己按全畫面按鈕關閉時呼叫，並記住 'off'）。
+   - 若系統／瀏覽器把全畫面退出（手勢滑出、切 App 回來等），下一次點按
+     （含同意下一局、再開一局、開始遊戲、開桌、加入）會自動重新進入，
+     不必再去選單按全畫面。 */
+let wantFullscreen=localStorage.getItem('mj_fullscreen')!=='off';
+let fsAttempting=false;
+function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen'; }
+function syncFsBtn(){
+  $('fsBtn').textContent=(inFullscreen()||document.body.classList.contains('pseudo-fs'))
+    ?'⛶ 全畫面開（點按關閉）':'⛶ 全畫面';
+}
+async function enterFullscreen(silent){
+  if(inFullscreen()){ syncAppHeight(); syncFsBtn(); return true; }
+  if(fsAttempting) return false;
+  fsAttempting=true;
+  let fsError=null;
+  try{
+    if(document.documentElement.requestFullscreen && !isIOS){
+      try{
+        await document.documentElement.requestFullscreen({navigationUI:'hide'});
+      }catch(e1){
+        try{
+          await document.documentElement.requestFullscreen();
+        }catch(e2){ fsError=e2||e1; }
+      }
+      if(!fsError){
+        try{
+          if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+        }catch(e){ /* 全畫面已成功，鎖橫向失敗不算全畫面失敗 */ }
+        document.body.classList.remove('pseudo-fs');
+        syncAppHeight(); syncFsBtn();
+        return true;
+      }
+    }
+  }finally{ fsAttempting=false; }
+  // 進不了真全畫面：退回偽全畫面（最大畫面），自動觸發時不跳提示打擾。
+  const wasPseudo=document.body.classList.contains('pseudo-fs');
+  document.body.classList.add('pseudo-fs');
+  syncAppHeight();
+  if(!wasPseudo) setTimeout(()=>{ window.scrollTo(0,1); syncAppHeight(); },50);
+  syncFsBtn();
+  if(!silent){
+    if(isIOS) $('iosHint').style.display='block';
+    else{
+      const detail=fsError?((fsError.name||'Error')+': '+(fsError.message||fsError)):'此瀏覽器沒有 Fullscreen API';
+      alert('無法進入全畫面（目前顯示模式：'+displayMode+'）。\n錯誤：'+detail+
+        '\n已切換最大畫面顯示。若狀態列仍在，代表桌面版仍是舊的 standalone 安裝，'+
+        '請到 Android「設定 → 應用程式」完全解除安裝舊的「台灣麻將」（只刪桌面圖示不夠），'+
+        '再用 Chrome 開站重新「安裝應用程式」。');
+    }
+  }
+  return false;
+}
+function ensureFullscreen(){
+  if(!wantFullscreen || inFullscreen()) return;
+  if(isIOS && document.body.classList.contains('pseudo-fs')) return; // iOS 偽全畫面已開，不重複觸發
+  enterFullscreen(true);
+}
+/* 第一次點按／被系統退出後下一次點按，自動（重新）進入全畫面。
+   pointerdown 先試，少數瀏覽器只認 click 的手勢，click 再補試一次；
+   輸入名字、選設定、分享連結、儲存總結圖時不搶全畫面，避免鍵盤／分享面板被干擾。 */
+function fsAutoTap(e){
+  const t=e.target;
+  if(t && t.closest && t.closest('input,select,textarea,a,#shotBtn,#shareLinkBtn,#fsBtn')) return;
+  ensureFullscreen();
+}
+document.addEventListener('pointerdown',fsAutoTap,true);
+document.addEventListener('click',fsAutoTap,true);
+document.addEventListener('fullscreenchange',()=>{
+  if(document.fullscreenElement){
+    wantFullscreen=true;
+    localStorage.setItem('mj_fullscreen','on');
+  }
+  // 被退出時不改 wantFullscreen：下一次點按自動重進（瀏覽器不允許無手勢重進）。
+  syncAppHeight(); syncFsBtn();
+});
 $('fsBtn').onclick=async()=>{
   // 已安裝的 standalone PWA 仍可能顯示狀態列，不能假設已全畫面：
   // 一律真的呼叫 Fullscreen API，先試 navigationUI:'hide'，不支援選項時退回無參數呼叫。
-  if(document.fullscreenElement || displayMode==='fullscreen'){
-    syncAppHeight();
+  if(document.fullscreenElement || document.body.classList.contains('pseudo-fs')){
+    // 使用者主動關閉：記住，之後點按不再自動進入，直到再按一次全畫面。
+    wantFullscreen=false;
+    localStorage.setItem('mj_fullscreen','off');
+    document.body.classList.remove('pseudo-fs');
+    if(document.fullscreenElement && document.exitFullscreen){
+      try{ await document.exitFullscreen(); }catch(e){}
+    }
+    syncAppHeight(); syncFsBtn();
     return;
   }
-  let fsError=null;
-  if(document.documentElement.requestFullscreen && !isIOS){
-    try{
-      await document.documentElement.requestFullscreen({navigationUI:'hide'});
-    }catch(e1){
-      try{
-        await document.documentElement.requestFullscreen();
-      }catch(e2){ fsError=e2||e1; }
-    }
-    if(!fsError){
-      try{
-        if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
-      }catch(e){ /* 全畫面已成功，鎖橫向失敗不算全畫面失敗 */ }
-      syncAppHeight();
-      return;
-    }
-  }
-  document.body.classList.toggle('pseudo-fs');
-  syncAppHeight();
-  setTimeout(()=>{ window.scrollTo(0,1); syncAppHeight(); },50);
-  if(isIOS && document.body.classList.contains('pseudo-fs')) $('iosHint').style.display='block';
-  else if(!isIOS){
-    const detail=fsError?((fsError.name||'Error')+': '+(fsError.message||fsError)):'此瀏覽器沒有 Fullscreen API';
-    alert('無法進入全畫面（目前顯示模式：'+displayMode+'）。\n錯誤：'+detail+
-      '\n已切換最大畫面顯示。若狀態列仍在，代表桌面版仍是舊的 standalone 安裝，'+
-      '請到 Android「設定 → 應用程式」完全解除安裝舊的「台灣麻將」（只刪桌面圖示不夠），'+
-      '再用 Chrome 開站重新「安裝應用程式」。');
-  }
+  wantFullscreen=true;
+  localStorage.setItem('mj_fullscreen','on');
+  await enterFullscreen(false);
 };
+syncFsBtn();
 let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
 function syncTenpaiBtn(){ $('tenpaiBtn').textContent=tenpaiHintOn?'👂 聽牌提示開':'👂 聽牌提示關'; }
 function waitTaiHtml(w){ if(w.tai===undefined) return '';
