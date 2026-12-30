@@ -246,6 +246,10 @@
   .tile.hand-tile { width:var(--handW); height:var(--handH); cursor:pointer;
     transition:transform .08s; border-radius:9%; }
   .tile.hand-tile.selected { transform:translateY(-16px); outline:3px solid #ffcf3f; }
+  /* 電腦滑鼠停留手牌：牌微微抬起，棄牌池/副露相同牌同步綠框發光（不用先點選） */
+  .tile.hand-tile.hovered { transform:translateY(-9px); outline:3px solid #2ee66b;
+    box-shadow:0 0 16px #2ee66baa, 0 3px 4px #0008; }
+  .tile.hand-tile.selected.hovered { transform:translateY(-16px); }
   /* 打了會聽牌的手牌：牌上方小「聽」標記常駐（明細選牌才跳出） */
   .tile.hand-tile.tenpai-discard { position:relative; }
   .tile.hand-tile.tenpai-discard::after { content:'聽'; position:absolute; top:-14px; left:50%;
@@ -551,6 +555,17 @@
     #poolLeft { left:29.5%; top:50.5%; }
     #poolRight { right:29%; top:50.5%; }
   }
+  /* 電腦版（寬且高）：棄牌池獨立放大，不受上方較窄螢幕縮小規則影響；
+     用 px 下限避免瀏覽器視窗高度較小時牌面太小看不清打過什麼。
+     四池往桌心靠攏但保留間距，z-index 高於牌牆/牌背、低於副露/名牌/聽牌提示。 */
+  @media (orientation:landscape) and (min-width:901px) and (min-height:541px) {
+    .pool { z-index:12; }
+    .tile.pool-tile { width:clamp(44px,6.4vmin,72px); height:clamp(63px,9.1vmin,103px); }
+    #poolTop { top:11dvh; }
+    #poolBottom { bottom:calc(var(--handH) + 13vmin); }
+    #poolLeft { left:26%; top:46%; }
+    #poolRight { right:26%; top:46%; }
+  }
   /* 橫向手機高度有限：首頁縮小間距，盡量一頁看完，仍放不下就捲動 */
   @media (orientation:landscape) and (max-height:540px) {
     .screen { gap:8px; padding-top:calc(10px + var(--sat));
@@ -840,7 +855,9 @@ function tileEl(t, cls, extra){
 }
 
 /* ===== 狀態 ===== */
-let code=null, token=null, mySeat=-1, view=null, selectedTile=null, lastHash='', serverClockOffset=0;
+let code=null, token=null, mySeat=-1, view=null, selectedTile=null, hoverTile=null, lastHash='', serverClockOffset=0;
+/* 檯面相同牌發光以滑鼠停留優先，沒有停留時用已選取牌（手機點選） */
+function highlightTile(){ return hoverTile!==null?hoverTile:selectedTile; }
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
 let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
@@ -1737,7 +1754,7 @@ function backsHTML(seat, vert){
 }
 function meldTilesHTML(m){
   // 選中要打的牌時，檯面上吃/碰/槓副露裡相同的牌也亮框（同棄牌池）
-  const same=t=>(selectedTile!==null&&t===selectedTile?' same-selected':'');
+  const hl=highlightTile(); const same=t=>(hl!==null&&t===hl?' same-selected':'');
   // 吃牌：被吃的那張（claimed）放中間，左右是自己的兩張
   if(m.type==='chow' && m.claimed!==undefined && m.tiles.length===3){
     const own=m.tiles.slice(); own.splice(own.indexOf(m.claimed),1); own.sort((a,b)=>a-b);
@@ -1765,7 +1782,7 @@ function poolHTML(seat){
   const g=view.game, last=g.lastDiscard, discards=(g.discards||[])[seat]||[];
   return discards.map((t,i)=>
     tileEl(t,'pool-tile',((last&&last.from===seat&&i===discards.length-1)?' last':'')+
-      (selectedTile!==null&&t===selectedTile?' same-selected':''))).join('');
+      (highlightTile()!==null&&t===highlightTile()?' same-selected':''))).join('');
 }
 function renderWalls(wallCount, opening){
   // 透視梯形牌牆：四邊各 18 墩共 72 墩，上邊短、下邊寬、左右斜邊。
@@ -1904,12 +1921,25 @@ function render(){
   const canPreviewDiscard=(g.myHand||[]).length===17-3*(((g.melds||[])[mySeat]||[]).length);
   const tenpaiDiscards=new Set((tenpaiHintOn && view.phase==='playing' && canPreviewDiscard)
     ? (g.myDiscardHints||[]).map(x=>x.discard) : []);
-  const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+
+  if(hoverTile!==null && !(g.myHand||[]).includes(hoverTile)) hoverTile=null; // 停留的牌已打出/不在手牌就清亮框
+  const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+(hoverTile===t?' hovered':'')+
     (forbidden.includes(t)?' forbidden-tile':'')+
     (tenpaiDiscards.has(t)?' tenpai-discard':'');
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
     (drawn!==null?tileEl(drawn,'hand-tile drawn'+tileCls(drawn)):'');
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
+    // 電腦版：滑鼠/觸控筆停留在手牌上就讓棄牌池與副露相同牌發光，
+    // 不必先點選（單擊仍直接出牌）；移開恢復已選取牌的亮框。
+    // 直接切換 class、不整桌重繪，避免滑鼠按下到放開之間元素被換掉吃掉點擊。
+    el.onpointerenter=e=>{
+      if(e.pointerType==='touch') return;
+      const t=Number(el.dataset.tile);
+      if(hoverTile!==t){ hoverTile=t; applyTileHighlight(); }
+    };
+    el.onpointerleave=e=>{
+      if(e.pointerType==='touch') return;
+      if(hoverTile===Number(el.dataset.tile)){ hoverTile=null; applyTileHighlight(); }
+    };
     el.onclick=e=>{
       const t=Number(el.dataset.tile);
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
@@ -1929,10 +1959,11 @@ function render(){
   // 即使已聽牌提示正顯示也以選中牌為準（選牌覆蓋）；沒選不顯示打牌提示。
   // 未選牌且已聽牌時，維持顯示目前聽的牌。提示在自己名牌正左邊同一列。
   const th=$('tenpaiHint');
+  const previewTile=highlightTile();
   const selectedHint=(tenpaiHintOn && view.phase==='playing' && canPreviewDiscard &&
-      selectedTile!==null)
-    ? (g.myDiscardHints||[]).find(x=>x.discard===selectedTile) : null;
-  if(tenpaiHintOn && view.phase==='playing' && canPreviewDiscard && selectedTile!==null){
+      previewTile!==null)
+    ? (g.myDiscardHints||[]).find(x=>x.discard===previewTile) : null;
+  if(tenpaiHintOn && view.phase==='playing' && canPreviewDiscard && previewTile!==null){
     if(selectedHint){
       th.style.display='flex'; th.className=tenpaiHintSizeClass(selectedHint.waits.length);
       th.innerHTML='<span class="hint-entry active">打'+tileEl(selectedHint.discard,'')+'聽</span>'+
@@ -2107,6 +2138,33 @@ function renderActions(){
 }
 $('discardBtn').onclick=()=>{ if(selectedTile!==null) doDiscard(selectedTile); };
 
+function applyTileHighlight(){
+  const hl=highlightTile();
+  document.querySelectorAll('.pool-tile,.meld-tile').forEach(el=>{
+    el.classList.toggle('same-selected', hl!==null && Number(el.dataset.tile)===hl);
+  });
+  document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
+    el.classList.toggle('hovered', hoverTile!==null && Number(el.dataset.tile)===hoverTile);
+  });
+  // 聽牌提示跟著停留/選取的牌走（只更新提示條，不整桌重繪）
+  if(!view||!view.game) return;
+  const g=view.game, th=$('tenpaiHint');
+  const canPreviewDiscard=(g.myHand||[]).length===17-3*(((g.melds||[])[mySeat]||[]).length);
+  if(tenpaiHintOn && view.phase==='playing' && canPreviewDiscard && hl!==null){
+    const hint=(g.myDiscardHints||[]).find(x=>x.discard===hl);
+    if(hint){
+      th.style.display='flex'; th.className=tenpaiHintSizeClass(hint.waits.length);
+      th.innerHTML='<span class="hint-entry active">打'+tileEl(hint.discard,'')+'聽</span>'+
+        hint.waits.map(w=>'<span class="hint-entry">'+tileEl(w.tile,'')+
+        `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)+'</span>').join('');
+    } else { th.style.display='none'; th.innerHTML=''; }
+  } else if(tenpaiHintOn && view.phase==='playing' && g.myWaits && g.myWaits.length){
+    th.style.display='flex'; th.className=tenpaiHintSizeClass(g.myWaits.length);
+    th.innerHTML=g.myWaits.map(w=>
+      '<span class="hint-entry">'+tileEl(w.tile,'')+
+      `<span class="remain">剩${w.remaining}</span>`+waitTaiHtml(w)+'</span>').join('');
+  } else th.style.display='none';
+}
 function syncSelectedTile(t){
   // 讓伺服器知道已選取的牌：出牌逾時且無摸入牌時自動打這張（不觸發重繪）
   if(!code||!token) return;
@@ -2116,7 +2174,7 @@ function syncSelectedTile(t){
 async function act(body){
   try{
     const data=await api('/api/action',Object.assign({code,token},body));
-    selectedTile=null; lastHash='';
+    selectedTile=null; hoverTile=null; lastHash='';
     applyView(data.view);
   }catch(e){ alert(e.message); }
 }
