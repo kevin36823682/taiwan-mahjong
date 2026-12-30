@@ -637,13 +637,18 @@ function log(room, msg) {
   room.log.push(msg);
   if (room.log.length > 60) room.log.shift();
 }
-/* 喊牌事件：吃/碰/槓都產生序號事件，前端依 seq 唸出；明槓、補槓、暗槓語音統一只喊「槓」。
+/* 喊牌事件：吃/碰/槓/補花都產生序號事件，前端依 seq 唸出；明槓、補槓、暗槓語音統一只喊「槓」。
    不能靠副露數量推斷——補槓是碰副露轉槓、數量不變；暗槓後補花
-   log 也會被蓋掉。暗槓事件不含牌名，不洩漏牌種。 */
+   log 也會被蓋掉。暗槓事件不含牌名，不洩漏牌種。
+   callEvents 保留最近事件佇列：槓後補摸到花時「槓」「補花」兩聲都要唸，
+   只留最新一筆會被後者蓋掉（前端 700ms 輪詢可能只看到最後一筆）。 */
 function callEvent(room, seat, text) {
   const g = room.game;
   g.callSeq = (g.callSeq || 0) + 1;
   g.callEvent = { seq: g.callSeq, seat, text };
+  if (!Array.isArray(g.callEvents)) g.callEvents = [];
+  g.callEvents.push(g.callEvent);
+  if (g.callEvents.length > 20) g.callEvents.splice(0, g.callEvents.length - 20);
 }
 
 function startGame(room) {
@@ -663,7 +668,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callEvents: [], callSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -673,18 +678,22 @@ function startGame(room) {
 
 function drawTile(room, seat, source = 'draw') {
   const g = room.game;
-  let src = source;
+  let src = source, flowerCount = 0;
   // 摸牌（含補花：花放一旁，從牌尾補；補花補進來的牌自摸算槓上開花）
   while (g.wall.length > 0) {
     const t = g.wall.pop();
     if (t >= 34) {
       clearPassLocks(g, seat); // 摸花補花解除過水碰/過水胡
+      flowerCount++;
       g.flowers[seat].push(t);
       log(room, room.players[seat].name + ' 補花 ' + TILE_NAMES[t]);
       if (src === 'draw') src = 'flower';
       continue;
     }
     g.hands[seat].push(t);
+    // 補花喊聲：自己與他家都唸「補花」（一次摸牌連補多張花只喊一次，避免連珠炮；
+    // 發牌階段各家補花不喊，避免開局四家花聲疊在一起）。喊牌關由前端 speak 跳過。
+    if (flowerCount && source !== 'deal') callEvent(room, seat, '補花');
     if (src !== 'deal') {
       g.drawCounts[seat]++;
       g.drawnInfo = { seat, tile: t, source: src, wallAfter: g.wall.length,
@@ -692,6 +701,7 @@ function drawTile(room, seat, source = 'draw') {
     }
     return t;
   }
+  if (flowerCount && source !== 'deal') callEvent(room, seat, '補花');
   return null;
 }
 /* 自摸時機台旗標：海底撈月/槓上開花（無天胡/地胡） */
@@ -724,7 +734,7 @@ function startHand(room) {
   g._botMijiDeclined = [false,false,false,false]; // 電腦每局只決定一次是否咪機
   g.ownDiscardCounts = [0,0,0,0]; // 各家自己的打牌次數（咪機8張窗口；被吃碰走的棄牌也算）
   g.mijiEvent = null; // 本局咪機宣告事件（mijiSeq 跨局遞增不重置）
-  g.callEvent = null; // 本局吃碰槓喊牌事件（callSeq 跨局遞增不重置）
+  g.callEvent = null; g.callEvents = []; // 本局吃碰槓/補花喊牌事件（callSeq 跨局遞增不重置）
   g.openKongNoSelfWinSeat = null; // 明槓前已聽牌者，本次補摸不能自摸
   g.selectedTiles = [null,null,null,null]; g._timer = null; g._claimsSince = null;
   g.nextHandReady = null; g.nextHandDeadline = null; // 新局開始，清除上一局同意狀態
@@ -1698,6 +1708,7 @@ function playerView(room, seat, now = Date.now()) {
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
       mijiEvent: g.mijiEvent || null, callEvent: g.callEvent || null,
+      callEvents: Array.isArray(g.callEvents) ? g.callEvents.slice() : (g.callEvent ? [g.callEvent] : []),
       timer: (room.phase === 'playing' && g._timer) ? { ...g._timer, serverNow: Date.now() } : null,
       nextHandReady: Array.isArray(g.nextHandReady) ? g.nextHandReady.slice() : null,
       nextHandTimer: (room.phase === 'handEnd' && g.nextHandDeadline)
