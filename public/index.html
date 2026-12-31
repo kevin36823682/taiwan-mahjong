@@ -1205,7 +1205,11 @@ function playTangyuan(text){
     // 不同喊聲以最新為準、停掉上一聲；連續同字（連補多張花逐張喊）不取消，
     // 每聲各播一個 Audio，間隔 1 秒不會累積延遲，每張花都喊得到。
     if(tangyuanAudio && !tangyuanAudio.paused && text!==tangyuanText){ tangyuanAudio.pause(); }
-    const a=new Audio(src); tangyuanAudio=a; tangyuanText=text;
+    window._audioCache=window._audioCache||{};
+    const ck=callVoice+':'+text;
+    const a=window._audioCache[ck]||(window._audioCache[ck]=new Audio(src));
+    try{ a.currentTime=0; }catch(e){}
+    tangyuanAudio=a; tangyuanText=text;
     a.onended=()=>{ if(tangyuanAudio===a){ tangyuanAudio=null; tangyuanText=''; } };
     const p=a.play(); if(p&&p.catch) p.catch(()=>{});
     return true;
@@ -2852,6 +2856,11 @@ function render(){
       showCallBanner(g.result.winners.some(w=>w.selfDraw)?'自摸！':'胡！', g.result.winners[0].seat); }
   }
   if(mijiJustDeclared) setTimeout(()=>speak('咪機'),900); // 打出牌後再喊咪機，先讓牌名喊完
+  // 聽牌宣告喊聲：前端偵測宣告狀態變化直接喊，不依賴伺服器事件
+  const tingNow=(g.tingDeclared||[]).map(Boolean);
+  if(window._lastTingDeclared && tingNow.some((v,i)=>v&&!window._lastTingDeclared[i]))
+    setTimeout(()=>speak('聽牌'),500);
+  window._lastTingDeclared=tingNow;
   // 輪到自己／可吃碰提示音：只在狀態剛切換時唸一次，重連建立基準不重播；
   // 延遲約 0.9 秒讓棄牌牌名/喊牌先唸完，提示才不會蓋掉牌名。
   const myTurnNow=view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat && paceRemaining()<=0;
