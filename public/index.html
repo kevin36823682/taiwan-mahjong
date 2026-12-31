@@ -777,6 +777,7 @@
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
   <div id="declareLabels"></div>
+  <div id="flowerReveal" style="display:none;position:fixed;left:50%;bottom:26%;transform:translateX(-50%);z-index:66;text-align:center;pointer-events:none"></div>
   <div id="callBanner" style="display:none;position:fixed;z-index:68;background:rgba(20,60,35,.92);color:#ffcf3f;font-weight:900;font-size:26px;padding:8px 22px;border-radius:999px;border:2px solid #ffcf3f;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;text-align:center;white-space:nowrap"></div>
   <div id="mijiStrip" style="display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:65;background:#7b2ff7;color:#fff;font-weight:bold;padding:6px 16px;border-radius:999px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.4)"></div>
   <div id="topLeftInfo">
@@ -1445,11 +1446,12 @@ function inFullscreen(){ return !!document.fullscreenElement || displayMode==='f
 let fsRequestedOnce=false;
 try{ fsRequestedOnce=sessionStorage.getItem('mj_fs_once')==='1'; }catch(e){}
 function syncFsBtn(){
-  $('fsBtn').textContent=(inFullscreen()||document.body.classList.contains('pseudo-fs'))
+  $('fsBtn').textContent=(document.fullscreenElement)
     ?'⛶ 全畫面開（點按關閉）':'⛶ 全畫面';
 }
-async function enterFullscreen(silent){
-  if(inFullscreen()){ syncAppHeight(); syncFsBtn(); return true; }
+async function enterFullscreen(silent, force){
+  if(!force && inFullscreen()){ syncAppHeight(); syncFsBtn(); return true; }
+  if(force && document.fullscreenElement){ syncAppHeight(); syncFsBtn(); return true; }
   if(fsAttempting) return false;
   fsAttempting=true;
   let fsError=null;
@@ -1539,7 +1541,7 @@ $('fsBtn').onclick=async()=>{
   localStorage.setItem('mj_fullscreen','on');
   fsRequestedOnce=false; try{ sessionStorage.removeItem('mj_fs_once'); }catch(e){}
   document.body.classList.remove('pseudo-fs');
-  await enterFullscreen(false);
+  await enterFullscreen(false,true);
   syncFsBtn();
 };
 syncFsBtn();
@@ -2675,6 +2677,19 @@ function render(){
     }
     dl.innerHTML=dh;
   }
+  // 自己摸到花：先放大顯示花牌 1 秒，再看補完結果
+  const myFlowersNow=(g.flowers&&g.flowers[mySeat])||[];
+  if(window._lastMyFlowerCount===undefined) window._lastMyFlowerCount=myFlowersNow.length;
+  else if(myFlowersNow.length>window._lastMyFlowerCount && !openingAnimKey){
+    const newFlowers=myFlowersNow.slice(window._lastMyFlowerCount);
+    const fr=$('flowerReveal');
+    if(fr){ fr.innerHTML='<div style="display:flex;gap:6px;justify-content:center">'+newFlowers.map(x=>tileEl(x,'',' dealt-flower')).join('')+'</div><div style="color:#ffe27a;font-weight:900;text-shadow:0 2px 6px #000">補花</div>';
+      fr.style.display='block';
+      clearTimeout(window._flowerRevealTimer);
+      window._flowerRevealTimer=setTimeout(()=>{ fr.style.display='none'; },1000);
+    }
+  }
+  window._lastMyFlowerCount=myFlowersNow.length;
   renderActions();
   // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
   // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
