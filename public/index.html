@@ -443,8 +443,8 @@
 
   /* 右上角選單（開闔式）：平常只留「☰ 設定」小按鈕，不擋牌桌；
      點開才在按鈕下方展開面板；每次載入／進房間預設收合，不記住展開狀態。房間代碼在左上角，永遠顯示。 */
-  #toolbar { position:absolute; top:calc(6px + var(--sat)); right:calc(6px + var(--sar)); display:flex; flex-direction:column;
-    align-items:flex-end; gap:6px; z-index:90; pointer-events:auto; max-width:calc(100dvw - var(--sal) - var(--sar) - 12px); }
+  #toolbar { position:absolute; top:calc(6px + var(--sat)); right:calc(6px + var(--sar)); display:flex; flex-direction:row; flex-wrap:wrap;
+    align-items:flex-start; justify-content:flex-end; gap:6px; z-index:90; pointer-events:auto; max-width:calc(100dvw - var(--sal) - var(--sar) - 12px); }
   #toolbar button { padding:8px 12px; font-size:14px; border-radius:9px; }
   #menuBtn { position:relative; background:#00000099; color:#fff;
     border:1px solid #ffffff66; box-shadow:0 2px 8px #0009; }
@@ -452,7 +452,7 @@
   #menuBtn.voice-on::after { content:""; position:absolute; top:5px; right:5px;
     width:9px; height:9px; border-radius:50%; background:#2ee66b;
     border:1.5px solid #fff; box-shadow:0 0 8px #2ee66bcc; }
-  #toolbarPanel { display:none; flex-direction:column; gap:6px;
+  #toolbarPanel { display:none; flex-direction:column; gap:6px; flex-basis:100%; margin-left:auto;
     width:min(220px,calc(100dvw - var(--sal) - var(--sar) - 12px));
     max-height:calc(var(--appH,100dvh) - var(--sat) - var(--sab) - 64px); overflow:auto;
     padding:8px; background:#000000d9; border:1px solid #ffffff44; border-radius:14px;
@@ -1495,7 +1495,8 @@ async function enterFullscreen(silent, force){
   return false;
 }
 function ensureFullscreen(){
-  if(!isTouchMobile) return; // 電腦不強迫自動全畫面，手動按鈕仍可用
+  return; // 不再自動進全畫面，避免卡住無法離開；用設定按鈕手動進
+  if(!isTouchMobile) return;
   if(!wantFullscreen || inFullscreen()) return;
   if(fsRequestedOnce) return; // 本階段只自動進一次，退出後不強迫回來，可切去別的視窗
   fsRequestedOnce=true; try{ sessionStorage.setItem('mj_fs_once','1'); }catch(e){}
