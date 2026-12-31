@@ -309,7 +309,7 @@ function declareTing(room, seat, tile) {
   room.game.tingDeclared[seat] = true;
   log(room, room.players[seat].name + ' 宣告聽牌！');
   if (doDiscard(room, seat, tile)) {
-    setTimeout(() => callEvent(room, seat, '聽牌'), 900).unref?.(); // 打出牌後再喊聽牌
+    setTimeout(() => callEvent(room, seat, '聽牌'), 350).unref?.(); // 打出牌後再喊聽牌
     return true;
   }
   room.game.tingDeclared[seat] = false;
