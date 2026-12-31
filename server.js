@@ -293,6 +293,29 @@ function declareMiji(room, seat, tile) {
   return false;
 }
 
+/* 聽牌宣告：自己回合打某張後聽牌即可宣告（不限門清/副露/次數），
+   宣告後鎖牌不能換牌：自動摸打、不能吃碰槓、可胡直接胡不能過水，胡牌+1台。 */
+function canDeclareTing(room, seat) {
+  const g = room.game;
+  if (!g || room.phase !== 'playing' || g.current !== seat || g.turnPhase !== 'discard') return false;
+  if ((g.miji && g.miji[seat]) || (g.tingDeclared && g.tingDeclared[seat])) return false;
+  return discardTenpaiHints(room, seat).length > 0;
+}
+function declareTing(room, seat, tile) {
+  if (!canDeclareTing(room, seat)) return false;
+  if (!discardTenpaiHints(room, seat).some(h => h.discard === tile)) return false;
+  if (!room.game.hands[seat].includes(tile)) return false;
+  if (!Array.isArray(room.game.tingDeclared)) room.game.tingDeclared = [false,false,false,false];
+  room.game.tingDeclared[seat] = true;
+  log(room, room.players[seat].name + ' 宣告聽牌！');
+  if (doDiscard(room, seat, tile)) return true;
+  room.game.tingDeclared[seat] = false;
+  return false;
+}
+function isLockedDeclared(g, seat) {
+  return !!((g.miji && g.miji[seat]) || (g.tingDeclared && g.tingDeclared[seat]));
+}
+
 /* 平胡：門清也有、非門清也有（吃牌副露可以，碰/槓副露非順子不行）、
    放槍胡（非自摸）、五組全順子、將為數牌、無字牌、無花牌、非獨聽 */
 function isPinghu(room, seat, selfDraw, winTile) {
@@ -449,6 +472,7 @@ function calcTai(room, seat, winType, selfDraw, ctx = {}) {
     if (waitTai) add(waitTai, 1); // 單吊/邊張/中洞，最多一種
   }
   if (g.miji && g.miji[seat]) add('咪機', 8); // 咪機胡牌+8台，未胡/流局不罰
+  if (g.tingDeclared && g.tingDeclared[seat]) add('聽牌宣告', 1); // 聽牌宣告胡牌+1台
   if (seat === g.dealer) add((g.dealerStreak || 0) > 0 ? `莊家連${g.dealerStreak}拉${g.dealerStreak}` : '莊家', 1 + (g.dealerStreak || 0) * 2);
   const openMelds = melds.filter(m => m.type !== 'ankan');
   // 無天胡/地胡台：起手/首摸胡照正常算門清、自摸
@@ -730,7 +754,7 @@ function startGame(room) {
     current: 0, drawnTile: null, lastDiscard: null,
     turnPhase: 'discard', claims: null, result: null, grabbed: true,
     dice: null, opening: null,
-    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callEvents: [], callSeq: 0, discardEvents: [], discardSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
+    discardCount: 0, drawCounts: [0,0,0,0], anyOpenMeld: false, drawnInfo: null, pendingKong: null, miji: [false,false,false,false], tingDeclared: [false,false,false,false], ownDiscardCounts: [0,0,0,0], mijiEvent: null, mijiSeq: 0, callEvent: null, callEvents: [], callSeq: 0, discardEvents: [], discardSeq: 0, openKongNoSelfWinSeat: null, _botMijiDeclined: [false,false,false,false], selectedTiles: [null,null,null,null], _timer: null, _timerSeq: 0, nextHandReady: null, nextHandDeadline: null, _nextHandSeq: 0, ownTurnCounts: [0,0,0,0], pongPassLocks: [[],[],[],[]], chowBackLocks: [[],[],[],[]],
     // 抓位結果：seat index 即座位風（0東1南2西3北，抓位後 players 已依此排列），整場固定
     grabSeats: [0, 1, 2, 3], grabId: uid(),
   };
@@ -856,7 +880,7 @@ function startHand(room) {
   g.result = null;
   g.scoresAtHandStart = g.scores.slice(); // 本局開始分數，結算算本局得分差（本機戰績用）
   g.discardCount = 0; g.drawCounts = [0,0,0,0]; g.anyOpenMeld = false;
-  g.drawnInfo = null; g.pendingKong = null; g.forbidden = null; g.miji = [false,false,false,false];
+  g.drawnInfo = null; g.pendingKong = null; g.forbidden = null; g.miji = [false,false,false,false]; g.tingDeclared = [false,false,false,false];
   g._botMijiDeclined = [false,false,false,false]; // 電腦每局只決定一次是否咪機
   g.ownDiscardCounts = [0,0,0,0]; // 各家自己的打牌次數（咪機8張窗口；被吃碰走的棄牌也算）
   g.mijiEvent = null; // 本局咪機宣告事件（mijiSeq 跨局遞增不重置）
@@ -1060,7 +1084,7 @@ function maybeAutoMiji(room) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
   const seat = g.current;
-  if (!(g.miji && g.miji[seat]) || room.players[seat].bot) return;
+  if (!isLockedDeclared(g, seat) || room.players[seat].bot) return;
   if (canSelfWin(room, seat)) { // 咪機摸到胡牌直接自摸，不等按鈕
     setTimeout(() => {
       if (room.phase !== 'playing' || room.game !== g || g.turnPhase !== 'discard' || g.current !== seat) return;
@@ -1087,7 +1111,7 @@ function canKongReplacement(g) {
 }
 function selfKongOptions(room, seat) {
   const g = room.game;
-  if (g.miji && g.miji[seat]) return []; // 咪機鎖牌不能槓
+  if (isLockedDeclared(g, seat)) return []; // 咪機/聽牌宣告鎖牌不能槓
   // 只剩16張仍可暗槓/補槓，只是不補牌、槓後直接流局（見 finishSelfKong）
   const opts = [];
   const c = counts(g.hands[seat]);
@@ -1252,7 +1276,7 @@ function doDiscard(room, seat, tile) {
     if (s === seat) continue;
     const acts = [];
     if (!isWinPassLocked(g, s, tile) && isWinning(g.hands[s].concat(tile), g.melds[s].length, room.settings.ligu)) acts.push('win'); // 過水胡鎖定中不給胡
-    if (g.miji && g.miji[s]) { // 咪機鎖牌：不能吃碰槓，只能胡；可胡直接胡，不能過水
+    if (isLockedDeclared(g, s)) { // 咪機/聽牌宣告鎖牌：不能吃碰槓，只能胡；可胡直接胡，不能過水
       if (acts.length) claims[s] = { acts, combos: [], response: { type: 'win', auto: true } };
       continue;
     }
@@ -1820,7 +1844,7 @@ function doSelfKong(room, seat, opt) {
   for (let s = 0; s < 4; s++) {
     if (s === seat) continue;
     if (!isWinPassLocked(g, s, opt.tile) && isWinning(g.hands[s].concat(opt.tile), g.melds[s].length, room.settings.ligu))
-      claims[s] = { acts: ['win'], combos: [], response: ((g.miji && g.miji[s]) || room.settings.forceWin) ? { type: 'win', auto: true } : null }; // 過水胡鎖定中不可搶槓胡鎖定牌；咪機/強制胡牌可搶槓直接胡
+      claims[s] = { acts: ['win'], combos: [], response: (isLockedDeclared(g, s) || room.settings.forceWin) ? { type: 'win', auto: true } : null }; // 過水胡鎖定中不可搶槓胡鎖定牌；咪機/聽牌宣告/強制胡牌可搶槓直接胡
   }
   if (!Object.keys(claims).length) { executeAddedKong(room, seat, opt.tile); return true; }
   g.pendingKong = { seat, tile: opt.tile };
@@ -1949,7 +1973,9 @@ function playerView(room, seat, now = Date.now()) {
         g.lastDiscard.from === (seat + 3) % 4 && g.lastDiscard.tile < 27 &&
         !(g.miji && g.miji[seat]) && isChowBackBlocked(g, seat, g.hands[seat], g.lastDiscard.tile)),
       miji: g.miji ? g.miji.slice() : [false,false,false,false],
+      tingDeclared: g.tingDeclared ? g.tingDeclared.slice() : [false,false,false,false],
       canDeclareMiji: seat >= 0 ? canDeclareMiji(room, seat) : false,
+      canDeclareTing: seat >= 0 ? canDeclareTing(room, seat) : false,
       flowerPace: (g.flowerPace && flowerWaitMs(g, now) > 0)
         ? { ...g.flowerPace, serverNow: now } : null, // 補花/槓牌停頓中（前端顯示並停用出牌）
       openingPace: openingWaitMs(g, now) > 0
@@ -2074,10 +2100,15 @@ function handleAction(room, seat, body) {
     g.selectedTiles[seat] = (t !== null && g.hands[seat] && g.hands[seat].includes(t)) ? t : null;
     return { ok: true };
   }
-  if (['discard', 'selfWin', 'selfKong', 'miji', 'claim'].includes(type) &&
+  if (['discard', 'selfWin', 'selfKong', 'miji', 'ting', 'claim'].includes(type) &&
       paceWaitMs(g) > 0)
     return { error: openingWaitMs(g) > 0 ? '開局抓牌中，請稍等'
       : (g.flowerPace && g.flowerPace.kind === 'kong' ? '槓牌補牌中，請稍等' : '補花中，請稍等') }; // 喊聲全部完成才可動作
+  if (type === 'ting') {
+    if (!declareTing(room, seat, Number(body.tile)))
+      return { error: '現在不能宣告聽牌（須自己回合、打出後聽牌）' };
+    return { ok: true };
+  }
   if (type === 'miji') {
     if (!declareMiji(room, seat, Number(body.tile)))
       return { error: '現在不能咪機（須門清且桌上無人吃碰槓、前8次摸打內、打出後聽牌）' };
@@ -2088,8 +2119,8 @@ function handleAction(room, seat, body) {
       return { error: '還沒輪到你' };
     if (g.forbidden && g.forbidden.seat === seat && g.forbidden.tiles.includes(Number(body.tile)))
       return { error: '食替：吃牌後不能立即打這張' };
-    if (g.miji && g.miji[seat] && Number(body.tile) !== g.drawnTile)
-      return { error: '咪機鎖牌：只能自動摸打' };
+    if (isLockedDeclared(g, seat) && Number(body.tile) !== g.drawnTile)
+      return { error: '鎖牌中：只能自動摸打，不能換牌' };
     if (!doDiscard(room, seat, Number(body.tile))) return { error: '沒有這張牌' };
     return { ok: true };
   }
