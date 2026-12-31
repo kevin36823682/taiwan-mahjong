@@ -785,7 +785,7 @@
     <div id="diceInfo" aria-live="off"></div>
   </div>
   <div id="toolbar" style="display:none">
-    <button id="fsExitBtn" class="secondary" title="退出全畫面" style="display:none">⛶ 退出全畫面</button>
+    <button id="fsExitBtn" class="secondary" title="全畫面切換">⛶ 全畫面</button>
     <button id="menuBtn" class="secondary" aria-expanded="false" aria-controls="toolbarPanel"
       title="開啟／收合選單（語音、喊牌、聽牌提示、規則／台數說明、全畫面、離開牌桌）">☰ 設定</button>
     <div id="toolbarPanel" aria-hidden="true">
@@ -1223,7 +1223,7 @@ function speak(text, queue){
   if(callVoice==='off') return;
   // 補花緊接棄牌名時延後喊，先讓牌名喊完，不被蓋掉
   const sinceLast=Date.now()-lastSpeakAt;
-  if((text==='補花'||text==='聽牌') && sinceLast<850){
+  if(text==='補花' && sinceLast<850){
     setTimeout(()=>speak(text,queue),850-sinceLast);
     return;
   }
@@ -1447,7 +1447,7 @@ function inFullscreen(){ return !!document.fullscreenElement || displayMode==='f
 let fsRequestedOnce=false;
 try{ fsRequestedOnce=sessionStorage.getItem('mj_fs_once')==='1'; }catch(e){}
 function syncFsBtn(){
-  const ex=$('fsExitBtn'); if(ex) ex.style.display=document.fullscreenElement?'block':'none';
+  const ex=$('fsExitBtn'); if(ex) ex.textContent=document.fullscreenElement?'⛶ 退出全畫面':'⛶ 全畫面';
   $('fsBtn').textContent=(document.fullscreenElement)
     ?'⛶ 全畫面開（點按關閉）':'⛶ 全畫面';
 }
