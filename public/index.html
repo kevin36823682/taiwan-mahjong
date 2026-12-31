@@ -777,6 +777,7 @@
   <div id="openingOverlay" aria-live="polite"></div>
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
+  <div id="declareLabels"></div>
   <div id="callBanner" style="display:none;position:fixed;z-index:68;background:rgba(20,60,35,.92);color:#ffcf3f;font-weight:900;font-size:26px;padding:8px 22px;border-radius:999px;border:2px solid #ffcf3f;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;text-align:center;white-space:nowrap"></div>
   <div id="mijiStrip" style="display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:65;background:#7b2ff7;color:#fff;font-weight:bold;padding:6px 16px;border-radius:999px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.4)"></div>
   <div id="topLeftInfo">
@@ -1432,7 +1433,7 @@ function isTouchTap(e){
   return isTouchMobile && e.pointerType!=='mouse' && e.pointerType!=='pen';
 }
 let fsAttempting=false;
-function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen'; }
+function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen' || displayMode==='standalone' || displayMode==='minimal-ui'; } // 已安裝 App 開啟就不重複 requestFullscreen，避免 Chrome 全螢幕提醒一直跳
 function syncFsBtn(){
   $('fsBtn').textContent=(inFullscreen()||document.body.classList.contains('pseudo-fs'))
     ?'⛶ 全畫面開（點按關閉）':'⛶ 全畫面';
@@ -2635,14 +2636,25 @@ function render(){
     setTimeout(()=>{ b.style.display='none'; },5000);
   }
   // 咪機常駐顯示：有人喊咪機整局在上方顯示，不只跳橫幅
-  const mijiNames=(g.miji||[]).map((m,i)=>m?view.players[i].name:null).filter(Boolean);
-  const tingNames=(g.tingDeclared||[]).map((m,i)=>m?view.players[i].name:null).filter(Boolean);
-  const ms=$('mijiStrip');
-  const stripParts=[];
-  if(mijiNames.length) stripParts.push('🔒 '+mijiNames.join('、')+' 咪機聽牌中');
-  if(tingNames.length) stripParts.push('🔔 '+tingNames.join('、')+' 已宣告聽牌');
-  if(ms){ ms.style.display=stripParts.length?'block':'none';
-    ms.textContent=stripParts.join('　'); }
+  const ms=$('mijiStrip'); if(ms) ms.style.display='none';
+  // 咪機/聽牌宣告標籤顯示在宣告者面前，不擋別人
+  const dl=$('declareLabels');
+  if(dl){
+    let dh='';
+    for(let i=0;i<4;i++){
+      const label=(g.miji&&g.miji[i])?'🔒 咪機':((g.tingDeclared&&g.tingDeclared[i])?'聽':'');
+      if(!label) continue;
+      const rel=mySeat<0?2:((i-mySeat+4)%4);
+      const pos=[['auto','58%','auto','25%','none'],
+                 ['auto','17%','52%','auto','translateY(-50%)'],
+                 ['50%','auto','23%','auto','translateX(-50%)'],
+                 ['17%','auto','52%','auto','translateY(-50%)']][rel];
+      dh+='<div style="position:fixed;z-index:64;left:'+pos[0]+';right:'+pos[1]+';top:'+pos[2]+';bottom:'+pos[3]+
+        ';transform:'+pos[4]+';background:'+((g.miji&&g.miji[i])?'#7b2ff7':'#e67e22')+
+        ';color:#fff;font-weight:bold;padding:4px 14px;border-radius:999px;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.4);pointer-events:none;white-space:nowrap">'+label+'</div>';
+    }
+    dl.innerHTML=dh;
+  }
   renderActions();
   // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
   // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
@@ -2915,8 +2927,8 @@ function doDiscard(t){
 }
 function claim(type,comboIndex){ act({type:'claim',claimType:type,comboIndex:comboIndex||0}); }
 function selfWin(){ beep(880,.3); act({type:'selfWin'}); }
-function declareTing(t){ if(confirm('宣告聽牌？之後鎖牌不能換牌、自動摸打、不能吃碰槓，可胡直接胡不能過水，胡牌+1台。')) act({type:'ting',tile:t}); }
-function declareMiji(t){ if(confirm('宣告咪機？之後鎖牌自動摸打、不能吃碰槓，胡牌+8台，未胡不罰。')) act({type:'miji',tile:t}); }
+function declareTing(t){ act({type:'ting',tile:t}); }
+function declareMiji(t){ act({type:'miji',tile:t}); }
 function selfKong(kind,tile){ act({type:'selfKong',kind,tile}); }
 
 function renderLobby(){
