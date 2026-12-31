@@ -1341,6 +1341,15 @@ function resolveClaims(room) {
   if (!g.claims) return;
   const entries = Object.entries(g.claims);
   if (!canResolveClaimsEarly(g.claims)) return; // 等更高/同等優先權者回應
+  // 自動胡（咪機/聽牌宣告/強制胡牌）先停 1.4 秒：讓大家看清放槍的牌與「胡」標籤，再進結算
+  const autoWinners = entries.filter(([, c]) => c.response && c.response.type === 'win' && c.response.auto);
+  if (autoWinners.length && !g._autoWinDelayed) {
+    g._autoWinDelayed = true;
+    clearGameTimer(room, 'claims');
+    for (const [seat] of autoWinners) callEvent(room, Number(seat), '胡');
+    setTimeout(() => { g._autoWinDelayed = false; resolveClaims(room); }, 1400).unref?.();
+    return;
+  }
   // 提前結算：未回應的低優先權者視為過（吃牌面板隨 claims 清除消失）
   for (const [, c] of entries) if (!c.response) c.response = { type: 'pass', skipped: true };
   if (!(g.lastDiscard && g.lastDiscard.kongRob)) recordPongPasses(g, entries, g.lastDiscard.tile); // 過水碰
