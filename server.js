@@ -1607,8 +1607,8 @@ function nextHand(room) {
 function tileUsefulness(hand, t) {
   const c = counts(hand);
   let score = 0;
-  if (c[t] >= 3) score += 10;
-  else if (c[t] === 2) score += 6;
+  if (c[t] >= 3) score += 8;
+  else if (c[t] === 2) score += 4; // 對子權重降低，避免電腦老是往碰碰胡靠
   if (t < 27) {
     const r = t % 9;
     if (c[t - 1] && Math.floor((t - 1) / 9) === Math.floor(t / 9)) score += 3;
@@ -1779,10 +1779,11 @@ function botClaim(room, seat) {
   else if (c.acts.includes('kong')) resp = { type: 'kong' };
   else if (c.acts.includes('pong')) {
     const tile = g.lastDiscard.tile;
-    // 字牌/三元必碰；數牌看手牌對子數，聽牌附近不亂碰
+    // 碰牌節制：字牌多半碰、數牌少碰，避免電腦太容易碰碰胡
     const pairs = counts(g.hands[seat]).filter(v => v >= 2).length;
-    if (tile >= 27 || pairs >= 3 || Math.random() < 0.5) resp = { type: 'pong' };
-  } else if (c.acts.includes('chow') && Math.random() < 0.35) {
+    const pongProb = tile >= 27 ? 0.7 : (pairs >= 4 ? 0.55 : 0.22);
+    if (Math.random() < pongProb) resp = { type: 'pong' };
+  } else if (c.acts.includes('chow') && Math.random() < 0.5) {
     const tile = g.lastDiscard.tile, hand = g.hands[seat];
     // 手上已有同張牌時吃牌會剩孤張同牌（如已有七條又吃七條），不吃
     if (!hand.includes(tile)) {
