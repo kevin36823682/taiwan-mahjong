@@ -2779,12 +2779,12 @@ function renderActions(){
         h+=`<button onclick="toggleChowOptions()">吃</button>`;
       } else {
         c.combos.forEach((combo,i)=>{
-          h+=`<button onclick="claim('chow',${i})">吃 ${combo.map(t=>tileEl(t,'meld-tile')).join('')}</button>`;
+          h+=`<button onclick="claim('chow',${i})">${combo.map(t=>tileEl(t,'meld-tile')).join('')}</button>`;
         });
-        h+=`<button class="pass" onclick="toggleChowOptions()">收起</button>`;
+        h+=`<button class="pass" onclick="toggleChowOptions()">返回</button>`;
       }
     }
-    h+=`<button class="pass" onclick="claim('pass')">過</button>`;
+    if(!chowOptionsOpen) h+=`<button class="pass" onclick="claim('pass')">過</button>`;
   } else if(view.phase==='playing' && g.turnPhase==='claims' && g.lastDiscard && ((!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) || (g.myWinPassLocks||[]).includes(g.lastDiscard.tile))){
     h+=`<span class="claim-label">${claimFromLabel(g.lastDiscard.tile)}</span>`;
     if(!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) h+=`<span class="claim-label">過水碰：解除前不能再碰</span>`;
@@ -2810,14 +2810,14 @@ function renderActions(){
       if(selectedTile!==null && hintTiles.includes(selectedTile))
         h+=`<button style="background:#7b2ff7;color:#fff" onclick="declareMiji(${selectedTile})">咪機打${TILE_NAMES[selectedTile]}（胡+8台）</button>`;
       else
-        h+=`<span class="claim-label">可咪機：先選一張打了會聽的牌</span>`;
+        h+=`<button style="background:#7b2ff7;color:#fff" onclick="alert('先點選一張打了會聽牌的牌，再按咪機宣告')">咪機（胡+8台）</button>`;
     }
     if(g.canDeclareTing && !g.canDeclareMiji){
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
       if(selectedTile!==null && hintTiles.includes(selectedTile))
         h+=`<button style="background:#e67e22;color:#fff" onclick="declareTing(${selectedTile})">🔔 聽牌宣告打${TILE_NAMES[selectedTile]}（胡+1台）</button>`;
       else
-        h+=`<span class="claim-label">可宣告聽牌：先選一張打了會聽的牌</span>`;
+        h+=`<button style="background:#e67e22;color:#fff" onclick="alert('先點選一張打了會聽牌的牌，再按聽牌宣告')">🔔 聽牌宣告（胡+1台）</button>`;
     }
     if(g.wallCount<=16&&(g.selfKongs||[]).length) h+=`<span class="claim-label">只剩16張：可槓但不補牌，槓後直接流局</span>`;
     (g.selfKongs||[]).forEach(k=>{
