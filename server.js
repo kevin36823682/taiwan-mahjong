@@ -308,7 +308,10 @@ function declareTing(room, seat, tile) {
   if (!Array.isArray(room.game.tingDeclared)) room.game.tingDeclared = [false,false,false,false];
   room.game.tingDeclared[seat] = true;
   log(room, room.players[seat].name + ' 宣告聽牌！');
-  if (doDiscard(room, seat, tile)) return true;
+  if (doDiscard(room, seat, tile)) {
+    setTimeout(() => callEvent(room, seat, '聽牌'), 900).unref?.(); // 打出牌後再喊聽牌
+    return true;
+  }
   room.game.tingDeclared[seat] = false;
   return false;
 }
