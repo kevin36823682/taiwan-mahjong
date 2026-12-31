@@ -2675,7 +2675,7 @@ function render(){
   const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
   if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
   else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text);
-    if(['吃','碰','槓'].includes(ev.text)) showCallBanner(ev.text+'！', ev.seat);
+    if(['吃','碰','槓','補花'].includes(ev.text)) showCallBanner(ev.text+'！', ev.seat);
   }
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
