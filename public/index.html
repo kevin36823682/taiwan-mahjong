@@ -1433,7 +1433,10 @@ function isTouchTap(e){
   return isTouchMobile && e.pointerType!=='mouse' && e.pointerType!=='pen';
 }
 let fsAttempting=false;
-function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen' || displayMode==='standalone' || displayMode==='minimal-ui'; } // 已安裝 App 開啟就不重複 requestFullscreen，避免 Chrome 全螢幕提醒一直跳
+function inFullscreen(){ return !!document.fullscreenElement || displayMode==='fullscreen'; }
+// 已安裝 App（standalone）仍需進全螢幕才沒狀態列，但每個工作階段只請求一次，避免提醒一直跳
+let fsRequestedOnce=false;
+try{ fsRequestedOnce=sessionStorage.getItem('mj_fs_once')==='1'; }catch(e){}
 function syncFsBtn(){
   $('fsBtn').textContent=(inFullscreen()||document.body.classList.contains('pseudo-fs'))
     ?'⛶ 全畫面開（點按關閉）':'⛶ 全畫面';
@@ -1483,6 +1486,8 @@ async function enterFullscreen(silent){
 function ensureFullscreen(){
   if(!isTouchMobile) return; // 電腦不強迫自動全畫面，手動按鈕仍可用
   if(!wantFullscreen || inFullscreen()) return;
+  if(displayMode!=='browser' && fsRequestedOnce) return; // App 模式本階段已請求過，不重複跳提醒
+  if(displayMode!=='browser'){ fsRequestedOnce=true; try{ sessionStorage.setItem('mj_fs_once','1'); }catch(e){} }
   if(isIOS && document.body.classList.contains('pseudo-fs')) return; // iOS 偽全畫面已開，不重複觸發
   enterFullscreen(true);
 }
