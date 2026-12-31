@@ -444,7 +444,7 @@
   /* 右上角選單（開闔式）：平常只留「☰ 設定」小按鈕，不擋牌桌；
      點開才在按鈕下方展開面板；每次載入／進房間預設收合，不記住展開狀態。房間代碼在左上角，永遠顯示。 */
   #toolbar { position:absolute; top:calc(6px + var(--sat)); right:calc(6px + var(--sar)); display:flex; flex-direction:column;
-    align-items:flex-end; gap:6px; z-index:30; max-width:calc(100dvw - var(--sal) - var(--sar) - 12px); }
+    align-items:flex-end; gap:6px; z-index:90; pointer-events:auto; max-width:calc(100dvw - var(--sal) - var(--sar) - 12px); }
   #toolbar button { padding:8px 12px; font-size:14px; border-radius:9px; }
   #menuBtn { position:relative; background:#00000099; color:#fff;
     border:1px solid #ffffff66; box-shadow:0 2px 8px #0009; }
@@ -1520,10 +1520,11 @@ document.addEventListener('fullscreenchange',()=>{
   // 被退出時不改 wantFullscreen：手機下一次觸控點按自動重進（瀏覽器不允許無手勢重進）；電腦不自動重進。
   syncAppHeight(); syncFsBtn();
 });
+$('fsBtn').addEventListener('touchend',e=>{ e.preventDefault(); $('fsBtn').click(); },{passive:false});
 $('fsBtn').onclick=async()=>{
   // 已安裝的 standalone PWA 仍可能顯示狀態列，不能假設已全畫面：
   // 一律真的呼叫 Fullscreen API，先試 navigationUI:'hide'，不支援選項時退回無參數呼叫。
-  if(document.fullscreenElement || document.body.classList.contains('pseudo-fs')){
+  if(document.fullscreenElement){
     // 使用者主動關閉：記住，之後點按不再自動進入，直到再按一次全畫面。
     wantFullscreen=false;
     localStorage.setItem('mj_fullscreen','off');
@@ -1536,7 +1537,10 @@ $('fsBtn').onclick=async()=>{
   }
   wantFullscreen=true;
   localStorage.setItem('mj_fullscreen','on');
+  fsRequestedOnce=false; try{ sessionStorage.removeItem('mj_fs_once'); }catch(e){}
+  document.body.classList.remove('pseudo-fs');
   await enterFullscreen(false);
+  syncFsBtn();
 };
 syncFsBtn();
 let tenpaiHintOn=localStorage.getItem('mj_tenpai_hint')!=='off';
