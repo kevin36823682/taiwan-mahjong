@@ -2255,7 +2255,8 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { error: '還有空位：請等朋友加入，或在等待室手動新增電腦補滿 4 位再開始' }, 400);
       if (room.phase === 'lobby' || room.phase === 'gameEnd') {
         room.log = [];
-        startGame(room);
+        startGame(room); // 抓位會重排座位，必須用 token 重新找自己的座位
+        return sendJson(res, { view: playerView(room, seatOf(room, body.token)) });
       }
       return sendJson(res, { view: playerView(room, seat) });
     }
