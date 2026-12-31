@@ -948,6 +948,7 @@ function nextDraw(room) {
   }
   if (!Array.isArray(g.ownTurnCounts)) g.ownTurnCounts = [0,0,0,0];
   g.ownTurnCounts[g.current]++; // 新一輪自己摸牌：上一輪碰的牌此時才可補槓
+  if (g.claimedMeldSeat === g.current) g.claimedMeldSeat = null; // 自己摸牌後才可補槓
   const t = drawTile(room, g.current);
   if (t === null) { endHandDraw(room); return; }
   g.drawnTile = t;
@@ -1121,7 +1122,8 @@ function selfKongOptions(room, seat) {
     // 要過一輪、等下一次自己摸牌的回合才可補槓。舊副露無 pongTurn 視為早已碰好。
     const justPonged = m.pongTurn !== undefined &&
       ((g.ownTurnCounts && g.ownTurnCounts[seat]) || 0) <= m.pongTurn;
-    if (m.type === 'pong' && !justPonged && g.hands[seat].includes(m.tiles[0]))
+    // 補槓只能在自己摸牌後：本回合吃/碰進來的不能補槓（明槓補摸後可再槓）
+    if (m.type === 'pong' && !justPonged && g.claimedMeldSeat !== seat && g.hands[seat].includes(m.tiles[0]))
       opts.push({ kind: 'addedKong', tile: m.tiles[0] });
   }
   return opts;
@@ -1396,6 +1398,7 @@ function resolveClaims(room) {
   const seat = Number(chosen[0]);
   const resp = chosen[1].response;
   g.anyOpenMeld = true;
+  g.claimedMeldSeat = resp.type === 'kong' ? null : seat; // 吃/碰進來不能補槓；明槓補摸後可再槓
   // 從棄牌池移除被吃碰槓的牌
   const pool = g.discards[from];
   pool.splice(pool.lastIndexOf(tile), 1);
