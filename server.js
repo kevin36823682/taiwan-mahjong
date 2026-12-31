@@ -1303,7 +1303,7 @@ function doDiscard(room, seat, tile) {
     g.claims = null;
     nextDraw(room);
   } else {
-    g.claims = claims;
+    g.claims = claims; g._autoWinDelayed = false;
     g._claimsSince = Date.now();
     g.turnPhase = 'claims';
     // 電腦宣告者稍後回應
@@ -1343,11 +1343,11 @@ function resolveClaims(room) {
   if (!canResolveClaimsEarly(g.claims)) return; // 等更高/同等優先權者回應
   // 自動胡（咪機/聽牌宣告/強制胡牌）先停 1.4 秒：讓大家看清放槍的牌與「胡」標籤，再進結算
   const autoWinners = entries.filter(([, c]) => c.response && c.response.type === 'win' && c.response.auto);
-  if (autoWinners.length && !g._autoWinDelayed) {
+  if (autoWinners.length && g._autoWinDelayed !== 'done' && !g._autoWinDelayed) {
     g._autoWinDelayed = true;
     clearGameTimer(room, 'claims');
-    for (const [seat] of autoWinners) callEvent(room, Number(seat), '胡');
-    setTimeout(() => { g._autoWinDelayed = false; resolveClaims(room); }, 1400).unref?.();
+    setTimeout(() => { for (const [seat] of autoWinners) callEvent(room, Number(seat), '胡'); }, 700).unref?.(); // 先讓棄牌名喊完
+    setTimeout(() => { g._autoWinDelayed = 'done'; resolveClaims(room); }, 1400).unref?.();
     return;
   }
   // 提前結算：未回應的低優先權者視為過（吃牌面板隨 claims 清除消失）
@@ -1859,7 +1859,7 @@ function doSelfKong(room, seat, opt) {
   if (!Object.keys(claims).length) { executeAddedKong(room, seat, opt.tile); return true; }
   g.pendingKong = { seat, tile: opt.tile };
   g.lastDiscard = { tile: opt.tile, from: seat, kongRob: true };
-  g.claims = claims;
+  g.claims = claims; g._autoWinDelayed = false;
   g._claimsSince = Date.now();
   g.turnPhase = 'claims';
   log(room, room.players[seat].name + ' 補槓 ' + TILE_NAMES[opt.tile] + '（可搶槓）');
