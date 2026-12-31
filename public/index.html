@@ -1217,8 +1217,16 @@ function speakPrompt(text){
   if(playTangyuan(text)) return;
   speak(text);
 }
+let lastSpeakAt=0;
 function speak(text, queue){
   if(callVoice==='off') return;
+  // 補花緊接棄牌名時延後喊，先讓牌名喊完，不被蓋掉
+  const sinceLast=Date.now()-lastSpeakAt;
+  if(text==='補花' && sinceLast<850){
+    setTimeout(()=>speak(text,queue),850-sinceLast);
+    return;
+  }
+  lastSpeakAt=Date.now();
   if((callVoice==='male'||callVoice==='deep') && playTangyuan(text)) return; // 男聲=A版、沉穩男聲=B版中文錄音，無音檔才退回裝置語音
   if(!window.speechSynthesis) return;
   try{
