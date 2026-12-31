@@ -1587,6 +1587,12 @@ function syncMenu(){
   $('menuBtn').textContent=menuOpen?'✕ 收起選單':'☰ 設定';
   $('toolbarPanel').setAttribute('aria-hidden',String(!menuOpen));
 }
+document.addEventListener('pointerdown',e=>{
+  const tb=$('toolbar');
+  if(tb && tb.classList.contains('open') && !tb.contains(e.target)){
+    menuOpen=false; syncMenu();
+  }
+},true);
 $('menuBtn').onclick=()=>{
   menuOpen=!menuOpen;
   syncMenu();
@@ -2552,6 +2558,14 @@ function render(){
       ? Math.min(openingWallTailShown,g.wallTailTaken||0) : g.wallTailTaken;
     renderWalls(g.wallCount+((g.wallTailTaken||0)-(tailShown||0)), g.opening, g.wallFrontTaken, tailShown); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
   // 自己手牌：摸入牌靠右分開，其餘排序
+  // 自己摸到花：花先進手牌摸入位停 1 秒，再執行補花換成補進的牌
+  const myFlowersNow=(g.flowers&&g.flowers[mySeat])||[];
+  if(window._lastMyFlowerCount===undefined) window._lastMyFlowerCount=myFlowersNow.length;
+  else if(myFlowersNow.length>window._lastMyFlowerCount && !openingAnimKey && g.current===mySeat){
+    window._flowerInHand={tiles:myFlowersNow.slice(window._lastMyFlowerCount),until:Date.now()+1000};
+    setTimeout(()=>{ window._flowerInHand=null; lastHash=''; if(view) render(); },1050);
+  }
+  window._lastMyFlowerCount=myFlowersNow.length;
   const hand=(g.myHand||[]).slice();
   let drawn=null;
   if(g.drawnTile!==null && g.current===mySeat){
@@ -2575,7 +2589,7 @@ function render(){
   // 總格數恆為 17-3*副露。結算/等待（手牌空）不留。
   const waitingCount=16-3*(((g.melds||[])[mySeat]||[]).length);
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
-    (drawn!==null?tileEl(drawn,'hand-tile drawn'+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn))
+    (drawn!==null?tileEl((window._flowerInHand&&Date.now()<window._flowerInHand.until)?window._flowerInHand.tiles[0]:drawn,'hand-tile drawn'+((window._flowerInHand&&Date.now()<window._flowerInHand.until)?' dealt-flower':'')+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn))
       :(hand.length===waitingCount?'<div class="hand-slot" aria-hidden="true"></div>':''));
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     // 電腦版：滑鼠/觸控筆停留在手牌上就讓棄牌池與副露相同牌發光，
@@ -2594,6 +2608,7 @@ function render(){
     el.ontouchstart=()=>noteHandPointer('touch'); // 舊版 iOS Safari 無 Pointer Events 時的備援
     el.onclick=e=>{
       const t=Number(el.dataset.tile);
+      if(t>=34) return; // 補花顯示中，花不能打
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
       if((tingArmed||mijiArmed) && canDiscard()){ doDiscard(t); return; } // 已按宣告：點牌直接打出完成宣告（手機/電腦都一樣）
       // 電腦滑鼠/觸控筆：輪到自己單擊直接出牌，不必先選再點一次。
@@ -2677,19 +2692,6 @@ function render(){
     }
     dl.innerHTML=dh;
   }
-  // 自己摸到花：先放大顯示花牌 1 秒，再看補完結果
-  const myFlowersNow=(g.flowers&&g.flowers[mySeat])||[];
-  if(window._lastMyFlowerCount===undefined) window._lastMyFlowerCount=myFlowersNow.length;
-  else if(myFlowersNow.length>window._lastMyFlowerCount && !openingAnimKey){
-    const newFlowers=myFlowersNow.slice(window._lastMyFlowerCount);
-    const fr=$('flowerReveal');
-    if(fr){ fr.innerHTML='<div style="display:flex;gap:6px;justify-content:center">'+newFlowers.map(x=>tileEl(x,'',' dealt-flower')).join('')+'</div><div style="color:#ffe27a;font-weight:900;text-shadow:0 2px 6px #000">補花</div>';
-      fr.style.display='block';
-      clearTimeout(window._flowerRevealTimer);
-      window._flowerRevealTimer=setTimeout(()=>{ fr.style.display='none'; },1000);
-    }
-  }
-  window._lastMyFlowerCount=myFlowersNow.length;
   renderActions();
   // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
   // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
