@@ -2364,7 +2364,7 @@ function maybeDiceRollAnimation(){
     later(420,()=>endOpeningAnimation());
   });
 }
-function meldTilesHTML(m){
+function meldTilesHTML(m, settlement){
   // 選中要打的牌時，檯面上吃/碰/槓副露裡相同的牌也亮框（同棄牌池）
   const hl=highlightTile(); const same=t=>(hl!==null&&t===hl?' same-selected':'');
   // 吃牌：被吃的那張（claimed）放中間，左右是自己的兩張
@@ -2373,6 +2373,11 @@ function meldTilesHTML(m){
     return tileEl(own[0],'meld-tile',same(own[0]))+
       tileEl(m.claimed,'meld-tile',same(m.claimed))+
       tileEl(own[1],'meld-tile',same(own[1]));
+  }
+  // 自己暗槓：只露一張看是什麼，其他三張蓋牌背（結算時全部翻開）
+  if(m.type==='ankan' && !settlement && m.tiles[0]>=0){
+    return tileEl(m.tiles[0],'meld-tile',same(m.tiles[0]))+
+      '<div class="tile meld-tile tile-back" title="暗槓"></div>'.repeat(3);
   }
   // 他人暗槓：伺服器給 -1，顯示牌背不顯示牌面（結算時伺服器翻開）
   return m.tiles.map(t=>t<0
@@ -2692,7 +2697,7 @@ function render(){
   const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
   if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
   else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text);
-    if(['吃','碰','槓','補花'].includes(ev.text)) showCallBanner(ev.text+'！', ev.seat);
+    if(['吃','碰','槓','補花','胡'].includes(ev.text)) showCallBanner(ev.text+'！', ev.seat);
   }
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
@@ -3025,7 +3030,7 @@ function allHandsHTML(r){
       '<div class="all-hand-name">'+escapeHtml(view.players[seat].name)+badges+'</div>'+
       '<div class="all-hand-tiles" style="--ah-count:'+Math.max(count,1)+';--ah-gap-total:'+gapTotal+'px">'+
       (flowers.length?'<div class="meld">'+flowers.map(t=>tileEl(t,'flower-tile')).join('')+'</div>':'')+
-      melds.map(m=>'<div class="meld">'+meldTilesHTML(m)+'</div>').join('')+
+      melds.map(m=>'<div class="meld">'+meldTilesHTML(m,true)+'</div>').join('')+
       '<div class="meld">'+(w?resultHandHTML({hand:row.hand,winningTile:w.winningTile})
         :row.hand.map(t=>tileEl(t,'meld-tile')).join(''))+'</div>'+
       '</div></div>';
