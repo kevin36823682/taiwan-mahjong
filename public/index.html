@@ -1221,7 +1221,7 @@ function speak(text, queue){
   if(callVoice==='off') return;
   // 補花緊接棄牌名時延後喊，先讓牌名喊完，不被蓋掉
   const sinceLast=Date.now()-lastSpeakAt;
-  if(text==='補花' && sinceLast<850){
+  if((text==='補花'||text==='聽牌') && sinceLast<850){
     setTimeout(()=>speak(text,queue),850-sinceLast);
     return;
   }
@@ -2710,7 +2710,7 @@ function render(){
     if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡');
       showCallBanner(g.result.winners.some(w=>w.selfDraw)?'自摸！':'胡！', g.result.winners[0].seat); }
   }
-  if(mijiJustDeclared) speak('咪機');
+  if(mijiJustDeclared) setTimeout(()=>speak('咪機'),900); // 打出牌後再喊咪機，先讓牌名喊完
   // 輪到自己／可吃碰提示音：只在狀態剛切換時唸一次，重連建立基準不重播；
   // 延遲約 0.9 秒讓棄牌牌名/喊牌先唸完，提示才不會蓋掉牌名。
   const myTurnNow=view.phase==='playing' && g.turnPhase==='discard' && g.current===mySeat && paceRemaining()<=0;
