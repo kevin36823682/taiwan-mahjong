@@ -548,7 +548,7 @@ function sanitizeSettings(s) {
   const base = [30, 50, 100, 200, 300, 500, 1000].includes(Number(s.base)) ? Number(s.base) : 300;
   const tai = [10, 20, 50, 100, 200].includes(Number(s.tai)) ? Number(s.tai) : 100;
   const rounds = [1, 2, 3, 4].includes(Number(s.rounds)) ? Number(s.rounds) : 1;
-  return { base, tai, rounds, ligu: !!s.ligu,
+  return { base, tai, rounds, ligu: !!s.ligu, forceWin: !!s.forceWin,
     claimSeconds: sanitizeTimerSeconds(s.claimSeconds),
     discardSeconds: sanitizeTimerSeconds(s.discardSeconds) };
 }
@@ -930,6 +930,7 @@ function nextDraw(room) {
   g.turnPhase = 'discard';
   maybeBotAct(room);
   maybeAutoMiji(room);
+  maybeAutoForceWin(room);
 }
 /* ---------- 出牌 / 吃碰宣告倒數（伺服器權威） ----------
    開桌可設定 claimSeconds（吃碰槓胡回應）與 discardSeconds（出牌），
@@ -1042,13 +1043,32 @@ function armClaimsTimer(room, claims) {
   }, timer.seconds * 1000).unref?.();
 }
 
+/* 強制胡牌開關：真人摸到可自摸直接胡，不等按鈕 */
+function maybeAutoForceWin(room) {
+  const g = room.game;
+  if (!g || !room.settings.forceWin || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
+  const seat = g.current;
+  if (room.players[seat].bot || !canSelfWin(room, seat)) return;
+  setTimeout(() => {
+    if (room.phase !== 'playing' || room.game !== g || g.turnPhase !== 'discard' || g.current !== seat) return;
+    if (paceWaitMs(g) > 0) { maybeAutoForceWin(room); return; }
+    settleWin(room, [{ seat, selfDraw: true, from: null, tile: g.drawnTile }]);
+  }, 700 + paceWaitMs(g));
+}
 /* 咪機鎖牌自動摸打：真人玩家摸牌後若未自摸，自動打出摸入的牌 */
 function maybeAutoMiji(room) {
   const g = room.game;
   if (!g || room.phase !== 'playing' || g.turnPhase !== 'discard') return;
   const seat = g.current;
   if (!(g.miji && g.miji[seat]) || room.players[seat].bot) return;
-  if (canSelfWin(room, seat)) return; // 等玩家按自摸
+  if (canSelfWin(room, seat)) { // 咪機摸到胡牌直接自摸，不等按鈕
+    setTimeout(() => {
+      if (room.phase !== 'playing' || room.game !== g || g.turnPhase !== 'discard' || g.current !== seat) return;
+      if (paceWaitMs(g) > 0) { maybeAutoMiji(room); return; }
+      settleWin(room, [{ seat, selfDraw: true, from: null, tile: g.drawnTile }]);
+    }, 700 + paceWaitMs(g));
+    return;
+  }
   const tile = g.drawnTile;
   setTimeout(() => {
     if (room.phase !== 'playing' || room.game !== g || g.turnPhase !== 'discard' || g.current !== seat) return;
@@ -1232,8 +1252,8 @@ function doDiscard(room, seat, tile) {
     if (s === seat) continue;
     const acts = [];
     if (!isWinPassLocked(g, s, tile) && isWinning(g.hands[s].concat(tile), g.melds[s].length, room.settings.ligu)) acts.push('win'); // 過水胡鎖定中不給胡
-    if (g.miji && g.miji[s]) { // 咪機鎖牌：不能吃碰槓，只能胡
-      if (acts.length) claims[s] = { acts, combos: [], response: null };
+    if (g.miji && g.miji[s]) { // 咪機鎖牌：不能吃碰槓，只能胡；可胡直接胡，不能過水
+      if (acts.length) claims[s] = { acts, combos: [], response: { type: 'win', auto: true } };
       continue;
     }
     const cnt = g.hands[s].filter(t => t === tile).length;
@@ -1252,6 +1272,8 @@ function doDiscard(room, seat, tile) {
     }
     if (acts.length && !claims[s]) claims[s] = { acts, combos: [], response: null };
     else if (claims[s]) claims[s].acts = acts;
+    if (room.settings.forceWin && claims[s] && acts.includes('win'))
+      claims[s].response = { type: 'win', auto: true }; // 強制胡牌開關：可胡直接胡，不能過水
   }
   if (Object.keys(claims).length === 0) {
     g.claims = null;
@@ -1266,6 +1288,7 @@ function doDiscard(room, seat, tile) {
     }
     // 吃碰宣告倒數（預設 10 秒，可設定，0=不限）：逾時未回應視為過
     armClaimsTimer(room, claims);
+    resolveClaims(room); // 咪機自動胡：無其他可胡者時直接結算
   }
   return true;
 }
@@ -1797,7 +1820,7 @@ function doSelfKong(room, seat, opt) {
   for (let s = 0; s < 4; s++) {
     if (s === seat) continue;
     if (!isWinPassLocked(g, s, opt.tile) && isWinning(g.hands[s].concat(opt.tile), g.melds[s].length, room.settings.ligu))
-      claims[s] = { acts: ['win'], combos: [], response: null }; // 過水胡鎖定中不可搶槓胡鎖定牌
+      claims[s] = { acts: ['win'], combos: [], response: ((g.miji && g.miji[s]) || room.settings.forceWin) ? { type: 'win', auto: true } : null }; // 過水胡鎖定中不可搶槓胡鎖定牌；咪機/強制胡牌可搶槓直接胡
   }
   if (!Object.keys(claims).length) { executeAddedKong(room, seat, opt.tile); return true; }
   g.pendingKong = { seat, tile: opt.tile };
@@ -1810,6 +1833,7 @@ function doSelfKong(room, seat, opt) {
   for (const s of Object.keys(claims))
     if (room.players[s].bot) setTimeout(() => botClaim(room, Number(s)), BOT_DELAY * 0.8);
   armClaimsTimer(room, claims); // 搶槓宣告同吃碰倒數，逾時視為過
+  resolveClaims(room); // 咪機自動搶槓胡
   return true;
 }
 
