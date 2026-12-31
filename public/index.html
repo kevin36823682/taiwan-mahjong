@@ -421,11 +421,10 @@
   .dice { display:inline-flex; gap:3px; }
   .dice svg { width:clamp(20px,3.2vmin,26px); height:clamp(20px,3.2vmin,26px); }
   .dice-round { font-size:clamp(12px,2vmin,15px); font-weight:800; color:#ffe28a; white-space:nowrap; }
-  #turnArrow { font-size:clamp(20px,3.6vmin,30px); color:#ffcf3f;
-    text-shadow:0 2px 6px #000,0 0 12px #ffcf3f88; transition:transform .25s;
-    line-height:1; width:1.5em; height:1.5em; display:flex; align-items:center;
-    justify-content:center; border-radius:50%; background:#00000066;
-    border:2px solid #ffcf3f99; box-shadow:0 2px 10px #0009; }
+  #turnArrow { font-size:clamp(14px,2.4vmin,19px); color:#ffe27a; font-weight:900;
+    text-shadow:0 2px 6px #000; line-height:1.15; padding:6px 14px; display:flex;
+    align-items:center; justify-content:center; border-radius:999px; background:#00000066;
+    border:2px solid #ffcf3f99; box-shadow:0 2px 10px #0009; white-space:nowrap; }
   /* 倒數膠囊絕對定位在箭頭右邊（箭頭保持正中央不移位），半透明小尺寸，
      高度約34px、底緣對齊自己棄牌池上緣，不蓋自己手牌與棄牌 */
   #timerBadge { display:none; position:absolute; left:calc(100% + 8px); top:calc(50% - 14px);
@@ -763,7 +762,7 @@
     <div class="layer seatbox" id="seatLeft"></div>
     <div class="layer seatbox" id="seatRight"></div>
     <div id="center">
-      <div id="turnArrow">▼</div>
+      <div id="turnArrow"></div>
       <div id="timerBadge" role="timer" aria-live="off"></div>
       <div id="log"></div>
     </div>
@@ -2628,11 +2627,10 @@ function render(){
   $('poolBottom').style.bottom='';
   // 中央
   // 輪次箭頭（基準字元 ▼ 朝下）：rel 0=自己(下) 1=右家(右) 2=對家(上) 3=左家(左)
-  const rel=(g.current-mySeat+4)%4;
-  const turnArrowDeg=[0,270,180,90][rel];
-  $('turnArrow').style.transform='rotate('+turnArrowDeg+'deg)';
-  $('turnArrow').title='輪到 '+view.players[g.current].name;
-  $('turnArrow').setAttribute('aria-label','輪到 '+view.players[g.current].name);
+  const drawable=Math.max(0,(g.wallCount||0)-16);
+  $('turnArrow').textContent='可摸 '+drawable+' 張';
+  $('turnArrow').title='牌牆剩 '+(g.wallCount||0)+' 張，留 16 張流局';
+  $('turnArrow').setAttribute('aria-label','可摸 '+drawable+' 張');
   $('turnArrow').style.visibility=view.phase==='playing'?'visible':'hidden';
   // 左上角骰子＋目前圈風與第幾位莊緊貼房號右邊同一列（間距6px）；中央箭頭旁顯示自己的倒數
   const diceRound=`${WINDS[g.windRound||0]}風圈・第${(g.dealer||0)+1}位莊`;
