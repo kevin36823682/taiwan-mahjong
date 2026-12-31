@@ -710,6 +710,8 @@
           </select></div>
         <div><label>哩咕哩咕</label>
           <select id="liguSelect"><option value="0" selected>關閉</option><option value="1">開啟</option></select></div>
+        <div><label>強制胡牌</label>
+          <select id="forceWinSelect"><option value="0" selected>關閉</option><option value="1">開啟</option></select></div>
       </div>
       <div class="row">
         <div><label>吃碰秒數</label>
@@ -773,6 +775,7 @@
   <div id="openingOverlay" aria-live="polite"></div>
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
+  <div id="mijiStrip" style="display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:65;background:#7b2ff7;color:#fff;font-weight:bold;padding:6px 16px;border-radius:999px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.4)"></div>
   <div id="topLeftInfo">
     <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
     <div id="diceInfo" aria-live="off"></div>
@@ -1184,6 +1187,8 @@ function stopTileSounds(){
 document.addEventListener('pointerdown',()=>{ if(sfxOn) ensureSfx(); },{passive:true});
 let speakGen=0, speakingText='';
 let lastTurnPromptKey=null, lastClaimPromptKey=null, promptTimer=null, lastCountdownBeep='';
+let chowOptionsKey='', chowOptionsOpen=false;
+function toggleChowOptions(){ chowOptionsOpen=!chowOptionsOpen; lastHash=''; if(view) render(); }
 function speakPrompt(text){
   // 提示音固定用湯圓聲錄音，不走裝置語音，避免裝置沒有台灣中文聲音時
   // 用英文/其他語言聲音唸中文、聽起來像奇怪的語言。喊牌關時不播。
@@ -1235,7 +1240,7 @@ async function api(path, body){
 }
 function settingsFromUI(){
   const [base,tai]=$('stakeSelect').value.split(',').map(Number);
-  return {base,tai,rounds:Number($('roundsSelect').value),ligu:$('liguSelect').value==='1',
+  return {base,tai,rounds:Number($('roundsSelect').value),ligu:$('liguSelect').value==='1',forceWin:$('forceWinSelect').value==='1',
     claimSeconds:Number($('claimSecondsSelect').value),
     discardSeconds:Number($('discardSecondsSelect').value)};
 }
@@ -1267,7 +1272,7 @@ function shareJoinUrl(origin,roomCode){
 function roomSettingsText(settings){
   const st=settings||{};
   const sec=v=>v?v+'秒':'不限';
-  return `${st.base}/${st.tai}・${st.rounds}圈・吃碰${sec(st.claimSeconds)}/出牌${sec(st.discardSeconds)}・哩咕${st.ligu?'開':'關'}`;
+  return `${st.base}/${st.tai}・${st.rounds}圈・吃碰${sec(st.claimSeconds)}/出牌${sec(st.discardSeconds)}・哩咕${st.ligu?'開':'關'}・強制胡牌${st.forceWin?'開':'關'}`;
 }
 function shareRoomText(view,url){
   return `台灣16張麻將 ${roomSettingsText(view.settings)}\n房間 ${view.code}\n${url}`;
@@ -2605,6 +2610,15 @@ function render(){
     b.style.display='block';
     setTimeout(()=>{ b.style.display='none'; },5000);
   }
+  // 咪機常駐顯示：有人喊咪機整局在上方顯示，不只跳橫幅
+  const mijiNames=(g.miji||[]).map((m,i)=>m?view.players[i].name:null).filter(Boolean);
+  const tingNames=(g.tingDeclared||[]).map((m,i)=>m?view.players[i].name:null).filter(Boolean);
+  const ms=$('mijiStrip');
+  const stripParts=[];
+  if(mijiNames.length) stripParts.push('🔒 '+mijiNames.join('、')+' 咪機聽牌中');
+  if(tingNames.length) stripParts.push('🔔 '+tingNames.join('、')+' 已宣告聽牌');
+  if(ms){ ms.style.display=stripParts.length?'block':'none';
+    ms.textContent=stripParts.join('　'); }
   renderActions();
   // 喊牌：伺服器 callEvents 佇列依序號觸發（吃/碰/槓/補花，含自己與他家；
   // 明槓/補槓/暗槓統一喊「槓」；補槓副露數量不變、暗槓 log 會被補花蓋掉，不能靠副露/log 推斷；
@@ -2758,9 +2772,17 @@ function renderActions(){
     if(c.acts.includes('kong')) h+=`<button onclick="claim('kong')">槓</button>`;
     if(c.acts.includes('pong')) h+=`<button onclick="claim('pong')">碰</button>`;
     if(c.acts.includes('chow')){
-      c.combos.forEach((combo,i)=>{
-        h+=`<button onclick="claim('chow',${i})">吃 ${combo.map(t=>tileEl(t,'meld-tile')).join('')}</button>`;
-      });
+      // 先按「吃」，再跳出可以吃的組合選項（避免面板一開始太擠、誤點）
+      const ck=g.handNumber+'-'+c.tile+'-'+(g.lastDiscard?g.lastDiscard.from:'');
+      if(ck!==chowOptionsKey){ chowOptionsKey=ck; chowOptionsOpen=false; }
+      if(!chowOptionsOpen){
+        h+=`<button onclick="toggleChowOptions()">吃</button>`;
+      } else {
+        c.combos.forEach((combo,i)=>{
+          h+=`<button onclick="claim('chow',${i})">吃 ${combo.map(t=>tileEl(t,'meld-tile')).join('')}</button>`;
+        });
+        h+=`<button class="pass" onclick="toggleChowOptions()">收起</button>`;
+      }
     }
     h+=`<button class="pass" onclick="claim('pass')">過</button>`;
   } else if(view.phase==='playing' && g.turnPhase==='claims' && g.lastDiscard && ((!g.claimKongRob && (g.myPongPassLocks||[]).includes(g.lastDiscard.tile)) || (g.myWinPassLocks||[]).includes(g.lastDiscard.tile))){
@@ -2789,6 +2811,13 @@ function renderActions(){
         h+=`<button style="background:#7b2ff7;color:#fff" onclick="declareMiji(${selectedTile})">咪機打${TILE_NAMES[selectedTile]}（胡+8台）</button>`;
       else
         h+=`<span class="claim-label">可咪機：先選一張打了會聽的牌</span>`;
+    }
+    if(g.canDeclareTing && !g.canDeclareMiji){
+      const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
+      if(selectedTile!==null && hintTiles.includes(selectedTile))
+        h+=`<button style="background:#e67e22;color:#fff" onclick="declareTing(${selectedTile})">🔔 聽牌宣告打${TILE_NAMES[selectedTile]}（胡+1台）</button>`;
+      else
+        h+=`<span class="claim-label">可宣告聽牌：先選一張打了會聽的牌</span>`;
     }
     if(g.wallCount<=16&&(g.selfKongs||[]).length) h+=`<span class="claim-label">只剩16張：可槓但不補牌，槓後直接流局</span>`;
     (g.selfKongs||[]).forEach(k=>{
@@ -2843,6 +2872,7 @@ async function act(body){
 function doDiscard(t){ beep(520,.08,'triangle'); act({type:'discard',tile:t}); }
 function claim(type,comboIndex){ act({type:'claim',claimType:type,comboIndex:comboIndex||0}); }
 function selfWin(){ beep(880,.3); act({type:'selfWin'}); }
+function declareTing(t){ if(confirm('宣告聽牌？之後鎖牌不能換牌、自動摸打、不能吃碰槓，可胡直接胡不能過水，胡牌+1台。')) act({type:'ting',tile:t}); }
 function declareMiji(t){ if(confirm('宣告咪機？之後鎖牌自動摸打、不能吃碰槓，胡牌+8台，未胡不罰。')) act({type:'miji',tile:t}); }
 function selfKong(kind,tile){ act({type:'selfKong',kind,tile}); }
 
@@ -2864,7 +2894,7 @@ function renderLobby(){
     <div class="hint" id="shareLinkMsg">朋友點連結自動帶入房號，輸入名字即可加入</div>
     <div style="text-align:center;font-size:20px">房間代碼 <b style="letter-spacing:3px;color:#ffcf3f">${view.code}</b></div>
     <div class="result-line">${seats}</div>
-    <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}｜吃碰 ${view.settings.claimSeconds?view.settings.claimSeconds+' 秒':'不限'}｜出牌 ${view.settings.discardSeconds?view.settings.discardSeconds+' 秒':'不限'}</div>
+    <div class="hint">底/台 ${view.settings.base}/${view.settings.tai}｜${view.settings.rounds} 圈${view.settings.ligu?'｜哩咕哩咕':''}${view.settings.forceWin?'｜強制胡牌':''}｜吃碰 ${view.settings.claimSeconds?view.settings.claimSeconds+' 秒':'不限'}｜出牌 ${view.settings.discardSeconds?view.settings.discardSeconds+' 秒':'不限'}</div>
     ${isHost?`<button id="startBtn" ${full?'':'disabled style="opacity:.45"'}>開始遊戲（抓位）${full?'':'（還差 '+(4-view.players.filter(Boolean).length)+' 位）'}</button><div class="hint">電腦手動新增／取消；真人加入會自動踢掉一位電腦</div><button id="cancelRoomBtn" style="background:#d92b2b;color:#fff">取消開桌（解散房間）</button>`:'<div class="hint">等待桌主開始…</div><button id="leaveRoomBtn" style="background:#d92b2b;color:#fff">離開房間</button>'}`;
   $('shareLinkBtn').onclick=async()=>{
     const url=shareJoinUrl(location.origin,view.code);
@@ -2926,8 +2956,10 @@ function allHandsHTML(r){
     const count=flowers.length+row.hand.length+melds.reduce((a,m)=>a+m.tiles.length,0);
     const groups=(flowers.length?1:0)+melds.length+1;
     const gapTotal=Math.max(count-groups,0)*1+(groups-1)*4+(w?6:0);
+    const isDiscarder=winners.some(x=>!x.selfDraw&&x.from===seat);
     const badges=(seat===view.game.dealer?'<span class="ah-badge">莊</span>':'')+
       (w?'<span class="ah-badge win">'+(w.selfDraw?'自摸':'胡')+'</span>':'')+
+      (isDiscarder?'<span class="ah-badge" style="background:#c0392b;color:#fff">放槍</span>':'')+
       (seat===mySeat?'<span class="ah-badge">你</span>':'');
     h+='<div class="all-hand-row'+(w?' winner':'')+'">'+
       '<div class="all-hand-name">'+escapeHtml(view.players[seat].name)+badges+'</div>'+
@@ -3118,7 +3150,7 @@ function renderResult(){
     } else {
       if(r.notice) h+=`<div class="result-line" style="text-align:center;color:#ffcf3f;font-weight:bold">${escapeHtml(r.notice)}</div>`;
       for(const w of r.winners){
-        h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌'}，共 ${w.taiTotal} 台<br>`+
+        h+=`<div class="result-line"><b>${escapeHtml(view.players[w.seat].name)}</b> ${w.selfDraw?'自摸胡牌':'胡牌（放槍：'+escapeHtml(view.players[w.from].name)+(w.winningTile!==null&&w.winningTile!==undefined?' 打出 '+TILE_NAMES[w.winningTile]:'')+'）'}，共 ${w.taiTotal} 台<br>`+
           w.taiList.map(x=>`<span class="tai-tag">${x.name} ${x.tai}台</span>`).join('')+'<br>'+
           w.payments.map(p=>`${escapeHtml(view.players[p.from].name)} 付 ${p.amount}`).join('、')+'</div>';
       }
