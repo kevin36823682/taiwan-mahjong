@@ -777,6 +777,7 @@
   <div id="openingOverlay" aria-live="polite"></div>
   <div id="grabBanner"></div>
   <div id="mijiBanner" role="alert"></div>
+  <div id="callBanner" style="display:none;position:fixed;left:50%;top:26%;transform:translate(-50%,-50%);z-index:68;background:rgba(20,60,35,.92);color:#ffcf3f;font-weight:900;font-size:44px;padding:14px 42px;border-radius:18px;border:3px solid #ffcf3f;box-shadow:0 6px 24px rgba(0,0,0,.5);pointer-events:none;text-align:center"></div>
   <div id="mijiStrip" style="display:none;position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:65;background:#7b2ff7;color:#fff;font-weight:bold;padding:6px 16px;border-radius:999px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.4)"></div>
   <div id="topLeftInfo">
     <div id="roomCodeBox" style="display:none">房間 <b id="roomCodeText"></b></div>
@@ -962,7 +963,7 @@ let code=null, token=null, mySeat=-1, view=null, selectedTile=null, hoverTile=nu
 /* 檯面相同牌發光以滑鼠停留優先，沒有停留時用已選取牌（手機點選） */
 function highlightTile(){ return hoverTile!==null?hoverTile:selectedTile; }
 let audioCtx=null, lastSpokenKey='', lastMeldCount=0, shownGrabId='', lastResultKey='';
-let lastMijiSeq=null, mijiBannerTimer=null, lastCallSeq=null, lastDiscardSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
+let lastMijiSeq=null, mijiBannerTimer=null, callBannerTimer=null, lastCallSeq=null, lastDiscardSeq=null; // 喊牌事件序號（重連不重播） // null=尚未建立基準（重連不重播舊宣告）
 let prevOnlineByName=null, connToastTimer=null; // 斷線/重連提示基準（以名字追蹤，抓位重排不誤報）
 let prevDrawState=null, drawAnimSeat=null, drawAnimFromTail=false, lastDiceRollKey='', diceRollTimers=[]; // 摸牌/開局動畫基準（重連不重播）
 let openingAnimKey='', openingTimers=[];
@@ -1193,6 +1194,12 @@ let chowOptionsKey='', chowOptionsOpen=false;
 let tingArmed=false, mijiArmed=false;
 function toggleTingArmed(){ tingArmed=!tingArmed; lastHash=''; if(view) render(); }
 function toggleMijiArmed(){ mijiArmed=!mijiArmed; lastHash=''; if(view) render(); }
+function showCallBanner(text){
+  const b=$('callBanner'); if(!b) return;
+  b.textContent=text; b.style.display='block';
+  clearTimeout(callBannerTimer);
+  callBannerTimer=setTimeout(()=>{ b.style.display='none'; },1400);
+}
 function toggleChowOptions(){ chowOptionsOpen=!chowOptionsOpen; lastHash=''; if(view) render(); }
 function speakPrompt(text){
   // 提示音固定用湯圓聲錄音，不走裝置語音，避免裝置沒有台灣中文聲音時
@@ -2659,10 +2666,13 @@ function render(){
   }
   const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
   if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
-  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text); }
+  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text);
+    if(['吃','碰','槓'].includes(ev.text)) showCallBanner((view.players[ev.seat]?view.players[ev.seat].name:'')+' '+ev.text+'！');
+  }
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
     const rk=g.handNumber+'-'+g.result.winners.map(w=>w.seat).join(',');
-    if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡'); }
+    if(rk!==lastResultKey){ lastResultKey=rk; speak(g.result.winners.some(w=>w.selfDraw)?'自摸':'胡');
+      showCallBanner(g.result.winners.map(w=>view.players[w.seat].name).join('、')+(g.result.winners.some(w=>w.selfDraw)?' 自摸！':' 胡！')); }
   }
   if(mijiJustDeclared) speak('咪機');
   // 輪到自己／可吃碰提示音：只在狀態剛切換時唸一次，重連建立基準不重播；
@@ -2787,7 +2797,9 @@ function renderActions(){
       const ck=g.handNumber+'-'+c.tile+'-'+(g.lastDiscard?g.lastDiscard.from:'');
       if(ck!==chowOptionsKey){ chowOptionsKey=ck; chowOptionsOpen=false; }
       if(!chowOptionsOpen){
-        h+=`<button onclick="toggleChowOptions()">吃</button>`;
+        h+=c.combos.length===1
+          ? `<button onclick="claim('chow',0)">吃</button>`
+          : `<button onclick="toggleChowOptions()">吃</button>`;
       } else {
         c.combos.forEach((combo,i)=>{
           h+=`<button onclick="claim('chow',${i})">${combo.map(t=>tileEl(t,'meld-tile')).join('')}</button>`;
