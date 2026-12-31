@@ -1188,6 +1188,8 @@ document.addEventListener('pointerdown',()=>{ if(sfxOn) ensureSfx(); },{passive:
 let speakGen=0, speakingText='';
 let lastTurnPromptKey=null, lastClaimPromptKey=null, promptTimer=null, lastCountdownBeep='';
 let chowOptionsKey='', chowOptionsOpen=false;
+let tingArmed=false;
+function toggleTingArmed(){ tingArmed=!tingArmed; lastHash=''; if(view) render(); }
 function toggleChowOptions(){ chowOptionsOpen=!chowOptionsOpen; lastHash=''; if(view) render(); }
 function speakPrompt(text){
   // 提示音固定用湯圓聲錄音，不走裝置語音，避免裝置沒有台灣中文聲音時
@@ -2549,9 +2551,9 @@ function render(){
       const t=Number(el.dataset.tile);
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
       // 電腦滑鼠/觸控筆：輪到自己單擊直接出牌，不必先選再點一次。
-      // 例外：可宣告咪機且這張打了會聽時先選取，讓咪機按鈕出現，不誤打成普通出牌。
+      // 例外：可宣告咪機/聽牌且這張打了會聽時先選取，讓宣告按鈕出現，不誤打成普通出牌。
       // 手機觸控保留先選取看聽牌提示/亮框、再點一次出牌，避免誤觸。
-      const mijiChoice=canDiscard() && g.canDeclareMiji && !(g.melds||[]).some(m=>(m||[]).length) &&
+      const mijiChoice=canDiscard() && (g.canDeclareMiji || g.canDeclareTing) &&
         (g.myDiscardHints||[]).some(x=>x.discard===t);
       if(canDiscard() && !isTouchTap(e) && !mijiChoice){ doDiscard(t); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
@@ -2758,6 +2760,7 @@ function claimFromLabel(tile){
     : `${rel} ${escapeHtml(p.name)} 打出 ${TILE_NAMES[tile]||''}`;
 }
 function renderActions(){
+  if(view&&view.game&&!view.game.canDeclareTing) tingArmed=false;
   const g=view.game, box=$('actions');
   let h='';
   if(view.phase==='playing' && g.myClaims){
@@ -2814,10 +2817,9 @@ function renderActions(){
     }
     if(g.canDeclareTing && !g.canDeclareMiji){
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
-      if(selectedTile!==null && hintTiles.includes(selectedTile))
-        h+=`<button style="background:#e67e22;color:#fff" onclick="declareTing(${selectedTile})">🔔 聽牌宣告打${TILE_NAMES[selectedTile]}（胡+1台）</button>`;
-      else
-        h+=`<button style="background:#e67e22;color:#fff" onclick="alert('先點選一張打了會聽牌的牌，再按聽牌宣告')">🔔 聽牌宣告（胡+1台）</button>`;
+      h+=tingArmed
+        ? `<button style="background:#c0392b;color:#fff" onclick="toggleTingArmed()">🔔 已宣告聽牌，請打出一張會聽的牌（再按取消）</button>`
+        : `<button style="background:#e67e22;color:#fff" onclick="toggleTingArmed()">🔔 聽牌宣告（胡+1台）</button>`;
     }
     if(g.wallCount<=16&&(g.selfKongs||[]).length) h+=`<span class="claim-label">只剩16張：可槓但不補牌，槓後直接流局</span>`;
     (g.selfKongs||[]).forEach(k=>{
@@ -2869,7 +2871,15 @@ async function act(body){
     applyView(data.view);
   }catch(e){ alert(e.message); }
 }
-function doDiscard(t){ beep(520,.08,'triangle'); act({type:'discard',tile:t}); }
+function doDiscard(t){
+  if(tingArmed){
+    const g=view&&view.game;
+    const hintTiles=((g&&g.myDiscardHints)||[]).map(x=>x.discard);
+    if(hintTiles.includes(t)){ tingArmed=false; declareTing(t); return; }
+    alert('已宣告聽牌，請打出一張打了會聽牌的牌；不想宣告先按一次宣告按鈕取消。'); return;
+  }
+  beep(520,.08,'triangle'); act({type:'discard',tile:t});
+}
 function claim(type,comboIndex){ act({type:'claim',claimType:type,comboIndex:comboIndex||0}); }
 function selfWin(){ beep(880,.3); act({type:'selfWin'}); }
 function declareTing(t){ if(confirm('宣告聽牌？之後鎖牌不能換牌、自動摸打、不能吃碰槓，可胡直接胡不能過水，胡牌+1台。')) act({type:'ting',tile:t}); }
