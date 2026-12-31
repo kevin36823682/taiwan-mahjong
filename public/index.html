@@ -252,6 +252,8 @@
   .tile.hand-tile.selected.hovered { transform:translateY(-16px); }
   /* 打了會聽牌的手牌：牌上方小「聽」標記常駐（明細選牌才跳出） */
   .tile.hand-tile.tenpai-discard { position:relative; }
+  .tile.hand-tile.declare-locked { opacity:.32; filter:grayscale(.85); pointer-events:none; }
+  .tile.hand-tile.declare-ok { outline:3px solid #ffcf3f; transform:translateY(-10px); }
   .tile.hand-tile.tenpai-discard::after { content:'聽'; position:absolute; top:-14px; left:50%;
     transform:translateX(-50%); background:#16a34a; color:#fff; font-size:12px; font-weight:800;
     line-height:1; padding:2px 5px; border-radius:999px; border:1.5px solid #bbf7d0;
@@ -1188,8 +1190,9 @@ document.addEventListener('pointerdown',()=>{ if(sfxOn) ensureSfx(); },{passive:
 let speakGen=0, speakingText='';
 let lastTurnPromptKey=null, lastClaimPromptKey=null, promptTimer=null, lastCountdownBeep='';
 let chowOptionsKey='', chowOptionsOpen=false;
-let tingArmed=false;
+let tingArmed=false, mijiArmed=false;
 function toggleTingArmed(){ tingArmed=!tingArmed; lastHash=''; if(view) render(); }
+function toggleMijiArmed(){ mijiArmed=!mijiArmed; lastHash=''; if(view) render(); }
 function toggleChowOptions(){ chowOptionsOpen=!chowOptionsOpen; lastHash=''; if(view) render(); }
 function speakPrompt(text){
   // 提示音固定用湯圓聲錄音，不走裝置語音，避免裝置沒有台灣中文聲音時
@@ -2522,9 +2525,12 @@ function render(){
   const tenpaiDiscards=new Set((tenpaiHintOn && view.phase==='playing' && canPreviewDiscard)
     ? (g.myDiscardHints||[]).map(x=>x.discard) : []);
   if(hoverTile!==null && !(g.myHand||[]).includes(hoverTile)) hoverTile=null; // 停留的牌已打出/不在手牌就清亮框
+  const declareArmed=(tingArmed||mijiArmed) && canDiscard();
+  const declareOkTiles=new Set(declareArmed ? (g.myDiscardHints||[]).map(x=>x.discard) : []);
   const tileCls=t=>(selectedTile===t&&!forbidden.includes(t)?' selected':'')+(hoverTile===t?' hovered':'')+
     (forbidden.includes(t)?' forbidden-tile':'')+
-    (tenpaiDiscards.has(t)?' tenpai-discard':'');
+    (tenpaiDiscards.has(t)?' tenpai-discard':'')+
+    (declareArmed ? (declareOkTiles.has(t)?' declare-ok':' declare-locked') : '');
   // 摸牌空位常駐預留（隱形同寬）：待摸張數（16-3*副露）時先留空位，
   // 摸牌前後手牌整排不移動，摸入牌填入最右空位；吃碰後待打張數不留空位，
   // 總格數恆為 17-3*副露。結算/等待（手牌空）不留。
@@ -2550,10 +2556,11 @@ function render(){
     el.onclick=e=>{
       const t=Number(el.dataset.tile);
       if(canDiscard() && (view.game.myForbiddenDiscards||[]).includes(t)){ alert('食替：吃牌後不能立即打這張'); return; }
+      if((tingArmed||mijiArmed) && canDiscard()){ doDiscard(t); return; } // 已按宣告：點牌直接打出完成宣告（手機/電腦都一樣）
       // 電腦滑鼠/觸控筆：輪到自己單擊直接出牌，不必先選再點一次。
       // 例外：可宣告咪機/聽牌且這張打了會聽時先選取，讓宣告按鈕出現，不誤打成普通出牌。
       // 手機觸控保留先選取看聽牌提示/亮框、再點一次出牌，避免誤觸。
-      const mijiChoice=canDiscard() && (g.canDeclareMiji || g.canDeclareTing) &&
+      const mijiChoice=!tingArmed && canDiscard() && (g.canDeclareMiji || g.canDeclareTing) &&
         (g.myDiscardHints||[]).some(x=>x.discard===t);
       if(canDiscard() && !isTouchTap(e) && !mijiChoice){ doDiscard(t); return; }
       if(selectedTile===t && canDiscard()){ doDiscard(t); }
@@ -2761,6 +2768,7 @@ function claimFromLabel(tile){
 }
 function renderActions(){
   if(view&&view.game&&!view.game.canDeclareTing) tingArmed=false;
+  if(view&&view.game&&!view.game.canDeclareMiji) mijiArmed=false;
   const g=view.game, box=$('actions');
   let h='';
   if(view.phase==='playing' && g.myClaims){
@@ -2810,10 +2818,9 @@ function renderActions(){
     if(g.myPassWinSelfBlocked) h+=`<span class="claim-label">過水胡鎖定中，摸到鎖定牌也不能自摸，請打牌解除</span>`;
     if(g.canDeclareMiji && !(g.melds||[]).some(m=>(m||[]).length)){ // 桌上有人吃碰槓，全桌不顯示咪機按鈕
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
-      if(selectedTile!==null && hintTiles.includes(selectedTile))
-        h+=`<button style="background:#7b2ff7;color:#fff" onclick="declareMiji(${selectedTile})">咪機打${TILE_NAMES[selectedTile]}（胡+8台）</button>`;
-      else
-        h+=`<button style="background:#7b2ff7;color:#fff" onclick="alert('先點選一張打了會聽牌的牌，再按咪機宣告')">咪機（胡+8台）</button>`;
+      h+=mijiArmed
+        ? `<button style="background:#c0392b;color:#fff" onclick="toggleMijiArmed()">🔒 已宣告咪機，請打出一張會聽的牌（再按取消）</button>`
+        : `<button style="background:#7b2ff7;color:#fff" onclick="toggleMijiArmed()">咪機（胡+8台）</button>`;
     }
     if(g.canDeclareTing && !g.canDeclareMiji){
       const hintTiles=(g.myDiscardHints||[]).map(x=>x.discard);
@@ -2872,6 +2879,12 @@ async function act(body){
   }catch(e){ alert(e.message); }
 }
 function doDiscard(t){
+  if(mijiArmed){
+    const g=view&&view.game;
+    const hintTiles=((g&&g.myDiscardHints)||[]).map(x=>x.discard);
+    if(hintTiles.includes(t)){ mijiArmed=false; declareMiji(t); return; }
+    alert('已宣告咪機，請打出一張打了會聽牌的牌；不想宣告先按一次咪機按鈕取消。'); return;
+  }
   if(tingArmed){
     const g=view&&view.game;
     const hintTiles=((g&&g.myDiscardHints)||[]).map(x=>x.discard);
