@@ -339,7 +339,7 @@
   #openingOverlay .opening-reveal .tile.just-revealed { outline:3px solid #ffcf3f;
     outline-offset:-2px; box-shadow:0 0 16px #ffcf3f; }
   /* 抓牌時花先留在手裡看得見：金紅框標示，全部抓完才逐張移出補花 */
-  #openingOverlay .tile.dealt-flower { outline:3px solid #ff5a3c; outline-offset:-2px;
+  #openingOverlay .tile.dealt-flower { outline:4px solid #ff5a3c; outline-offset:-2px; transform:translateY(-8px) scale(1.12); z-index:5;
     box-shadow:0 0 14px #ffcf3f, inset 0 0 0 2px #ffcf3f; transform:translateY(-6px); }
   #openingOverlay .opening-reveal .reveal-empty { width:min(5.2dvw,42px);
     height:calc(min(5.2dvw,42px)*1.45); border:2px dashed #ffcf3f88; border-radius:5px; flex:none; }
@@ -2696,7 +2696,7 @@ function render(){
   }
   const callEvts=(g.callEvents&&g.callEvents.length)?g.callEvents:(g.callEvent?[g.callEvent]:[]);
   if(lastCallSeq===null) lastCallSeq=callEvts.length?callEvts[callEvts.length-1].seq:0; // 重連建立基準不重播
-  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; speak(ev.text);
+  else for(const ev of callEvts) if(ev.seq>lastCallSeq){ lastCallSeq=ev.seq; if(ev.text!=='胡') speak(ev.text); // 胡只顯示標籤，聲音由結算喊一次，避免兩聲
     if(['吃','碰','槓','補花','胡'].includes(ev.text)) showCallBanner(ev.text+'！', ev.seat);
   }
   if((view.phase==='handEnd'||view.phase==='gameEnd') && g.result && g.result.type==='win'){
