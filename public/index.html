@@ -233,6 +233,7 @@
   .tile.pool-tile { width:6.0vmin; height:8.55vmin; }
   .tile.meld-tile { width:4.8vmin; height:6.9vmin; }
   .tile.flower-tile { width:4.0vmin; height:5.8vmin; outline:2px solid #ffcf3f66; }
+  #myHand .tile.dealt-flower { outline:3px solid #ff5a3c; outline-offset:-2px; transform:translateY(-6px); }
   .tile.last { outline:3px solid #ffcf3f; outline-offset:-1px; box-shadow:0 0 14px #ffcf3f; }
   /* 選中手牌時，棄牌池與吃/碰/槓副露裡相同的牌綠框亮起；取消選取/出牌後自動清除 */
   .tile.pool-tile.same-selected, .tile.meld-tile.same-selected { position:relative; z-index:3;
@@ -2529,7 +2530,12 @@ function meldTilesHTML(m, settlement){
 }
 function meldFlowerHTML(seat){
   const g=view.game; let h='';
-  const flowers=(g.flowers||[])[seat]||[], melds=(g.melds||[])[seat]||[];
+  let flowers=(g.flowers||[])[seat]||[]; const melds=(g.melds||[])[seat]||[];
+  if(seat===mySeat && window._flowerInHand && Date.now()<window._flowerInHand.until){
+    const shown=Math.floor((Date.now()-window._flowerInHand.start)/1000);
+    const pending=window._flowerInHand.tiles.length-shown;
+    flowers=flowers.slice(0,Math.max(0,flowers.length-pending));
+  }
   if(!flowers.length && !melds.length) return '';
   if(flowers.length)
     h+='<div class="flowers">'+flowers.map(t=>tileEl(t,'flower-tile')).join('')+'</div>';
@@ -2665,6 +2671,24 @@ function render(){
   $('overlay').style.display = (view.phase==='handEnd'||view.phase==='gameEnd') ? 'flex':'none';
   if(view.phase==='handEnd'||view.phase==='gameEnd') renderResult();
   detectDrawAnimation();
+  // 自己摸到花：花先進手牌摸入位停 1 秒（連摸多張逐張停），
+  // 停留期間不先出現在花牌區，全部停完才換成補進的牌、花進花牌區。
+  const myFlowersNow=(g.flowers&&g.flowers[mySeat])||[];
+  if(window._lastMyFlowerCount===undefined) window._lastMyFlowerCount=myFlowersNow.length;
+  else if(myFlowersNow.length>window._lastMyFlowerCount && !openingAnimKey && g.current===mySeat){
+    const fresh=myFlowersNow.slice(window._lastMyFlowerCount);
+    const prev=window._flowerInHand;
+    const queue=(prev&&Date.now()<prev.until)?prev.tiles.slice(Math.floor((Date.now()-prev.start)/1000)).concat(fresh):fresh;
+    window._flowerInHand={tiles:queue,start:Date.now(),until:Date.now()+queue.length*1000};
+    clearTimeout(window._flowerInHandTimer);
+    const tick=()=>{ const f=window._flowerInHand; if(!f) return;
+      if(Date.now()>=f.until){ window._flowerInHand=null; }
+      lastHash=''; if(view) render();
+      if(window._flowerInHand) window._flowerInHandTimer=setTimeout(tick,1000-((Date.now()-f.start)%1000)+30);
+    };
+    window._flowerInHandTimer=setTimeout(tick,1030);
+  }
+  window._lastMyFlowerCount=myFlowersNow.length;
   const right=(mySeat+1)%4, top=(mySeat+2)%4, left=(mySeat+3)%4;
   $('seatTop').innerHTML=nameplateHTML(top)+backsHTML(top,false);
   $('seatLeft').innerHTML=nameplateHTML(left)+backsHTML(left,true);
@@ -2682,14 +2706,6 @@ function render(){
       ? Math.min(openingWallTailShown,g.wallTailTaken||0) : g.wallTailTaken;
     renderWalls(g.wallCount+((g.wallTailTaken||0)-(tailShown||0)), g.opening, g.wallFrontTaken, tailShown); }catch(e){ console.error('牌牆渲染失敗（不影響手牌）',e); }
   // 自己手牌：摸入牌靠右分開，其餘排序
-  // 自己摸到花：花先進手牌摸入位停 1 秒，再執行補花換成補進的牌
-  const myFlowersNow=(g.flowers&&g.flowers[mySeat])||[];
-  if(window._lastMyFlowerCount===undefined) window._lastMyFlowerCount=myFlowersNow.length;
-  else if(myFlowersNow.length>window._lastMyFlowerCount && !openingAnimKey && g.current===mySeat){
-    window._flowerInHand={tiles:myFlowersNow.slice(window._lastMyFlowerCount),until:Date.now()+1000};
-    setTimeout(()=>{ window._flowerInHand=null; lastHash=''; if(view) render(); },1050);
-  }
-  window._lastMyFlowerCount=myFlowersNow.length;
   const hand=(g.myHand||[]).slice();
   let drawn=null;
   if(g.drawnTile!==null && g.current===mySeat){
@@ -2713,7 +2729,7 @@ function render(){
   // 總格數恆為 17-3*副露。結算/等待（手牌空）不留。
   const waitingCount=16-3*(((g.melds||[])[mySeat]||[]).length);
   $('myHand').innerHTML=hand.map(t=>tileEl(t,'hand-tile',tileCls(t))).join('')+
-    (drawn!==null?tileEl((window._flowerInHand&&Date.now()<window._flowerInHand.until)?window._flowerInHand.tiles[0]:drawn,'hand-tile drawn'+((window._flowerInHand&&Date.now()<window._flowerInHand.until)?' dealt-flower':'')+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn))
+    (drawn!==null?tileEl((window._flowerInHand&&Date.now()<window._flowerInHand.until)?window._flowerInHand.tiles[Math.min(window._flowerInHand.tiles.length-1,Math.floor((Date.now()-window._flowerInHand.start)/1000))]:drawn,'hand-tile drawn'+((window._flowerInHand&&Date.now()<window._flowerInHand.until)?' dealt-flower':'')+(drawAnimSeat===mySeat?' just-drawn'+(drawAnimFromTail?' from-tail':''):'')+tileCls(drawn))
       :(hand.length===waitingCount?'<div class="hand-slot" aria-hidden="true"></div>':''));
   document.querySelectorAll('#myHand .hand-tile').forEach(el=>{
     // 電腦版：滑鼠/觸控筆停留在手牌上就讓棄牌池與副露相同牌發光，
